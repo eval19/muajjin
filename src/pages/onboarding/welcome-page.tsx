@@ -1,18 +1,16 @@
 import { OnboardingPageLayout } from '@/components/onboarding/onboarding-page-layout';
 import { OnboardingStepHeader } from '@/components/onboarding/onboarding-step-header';
-import { ActiveLanguageSelect } from '@/components/translation/active-language-select';
-import { TranslationImportControl } from '@/components/translation/translation-import-control';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { SelectionButtonGroup } from '@/components/ui/selection-button-group';
 import { useTranslation } from '@/contexts/translation-context';
-import { ArrowUpRight, Calendar, MapPin, Moon, Sunrise } from 'lucide-react';
+import { Calendar, Globe, MapPin, Moon, Sunrise } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export default function WelcomePage() {
   const navigate = useNavigate();
-  const { t, activeTranslation, importedTranslations, setActiveTranslation } =
-    useTranslation();
-  const importedTranslationsList = Object.values(importedTranslations);
+  const { t, activeTranslation, setActiveTranslation } = useTranslation();
 
   const features = [
     {
@@ -45,6 +43,8 @@ export default function WelcomePage() {
     },
   ];
 
+  const activeLanguageValue = activeTranslation?.id ?? 'en';
+
   return (
     <OnboardingPageLayout currentStep={1}>
       {/* App Logo */}
@@ -60,20 +60,41 @@ export default function WelcomePage() {
 
       <OnboardingStepHeader
         title={t('onboarding.welcome')}
-        description={t('onboarding.subtitle')}
+        description={t('onboarding.privacyTagline')}
       />
 
-      {/* Features Grid */}
+      {/* 1-Tap Language Pills */}
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Globe className="h-4 w-4 text-primary" />
+          <Label>{t('onboarding.chooseLanguage')}</Label>
+        </div>
+        <SelectionButtonGroup
+          value={
+            activeLanguageValue === 'ar' || activeLanguageValue === 'bn'
+              ? activeLanguageValue
+              : 'en'
+          }
+          onChange={(lang) => setActiveTranslation(lang === 'en' ? null : lang)}
+          options={[
+            { value: 'en', label: <bdi dir="ltr">English</bdi> },
+            { value: 'ar', label: <bdi dir="rtl">العربية</bdi> },
+            { value: 'bn', label: <bdi dir="ltr">বাংলা</bdi> },
+          ]}
+        />
+      </div>
+
+      {/* Highlights Card */}
       <Card className="shadow-lg">
-        <CardContent className="p-6">
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-4">
+        <CardContent className="p-5">
+          <div className="grid grid-cols-2 gap-4">
             {features.map((feature, index) => {
               const Icon = feature.icon;
               return (
-                <div key={index} className="min-w-0 space-y-2 break-words text-center">
+                <div key={index} className="min-w-0 space-y-1.5 break-words text-center">
                   <div
-                    className={`mx-auto h-12 w-12 rounded-xl ${feature.iconBg} flex items-center justify-center`}>
-                    <Icon className={`h-6 w-6 ${feature.iconColor}`} />
+                    className={`mx-auto h-11 w-11 rounded-xl ${feature.iconBg} flex items-center justify-center`}>
+                    <Icon className={`h-5 w-5 ${feature.iconColor}`} />
                   </div>
                   <h3 className="text-sm font-semibold">{feature.title}</h3>
                   <p className="text-xs text-muted-foreground">
@@ -86,37 +107,9 @@ export default function WelcomePage() {
         </CardContent>
       </Card>
 
-      {/* Language Selection */}
-      <ActiveLanguageSelect
-        value={activeTranslation?.id || 'en'}
-        importedTranslations={importedTranslationsList}
-        onValueChange={(value) =>
-          setActiveTranslation(value === 'en' ? null : value)
-        }
-        sectionClassName="space-y-3"
-        labelClassName="text-sm font-medium"
-      />
-
-      <TranslationImportControl
-        buttonLabel={t('settings.importTranslation')}
-        requireIdForSuccess={true}
-        onImported={(id) => setActiveTranslation(id)}
-        helper={
-          <a
-            href="https://github.com/MuslimTechnician/muajjin/discussions/1"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mx-auto block text-center text-xs text-primary hover:underline">
-            {t('onboarding.translationImportDescriptionWithLearnMore')}{' '}
-            <ArrowUpRight className="inline h-4 w-4 rtl:-scale-x-100" />
-          </a>
-        }
-        helperPosition="after"
-      />
-
-      {/* Get Started Button */}
+      {/* Get Started Button (preserve history so Back returns here) */}
       <Button
-        onClick={() => navigate('/onboarding/location', { replace: true })}
+        onClick={() => navigate('/onboarding/location')}
         size="lg"
         className="w-full">
         {t('onboarding.getStarted')}

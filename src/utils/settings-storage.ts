@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { DEFAULT_CONTAINER_ORDER, DEFAULT_SETTINGS } from '../constants/default-settings';
-import type { UserSettings } from '../types';
+import { DEFAULT_CONTAINER_ORDER, DEFAULT_PRAYER_ADJUSTMENTS, DEFAULT_SETTINGS } from '../constants/default-settings';
+import type { PrayerAdjustments, UserSettings } from '../types';
 import { COUNTER_KEYS, INITIAL_COUNTS } from '../features/qaza-tracker/constants';
 import type { QazaCounts } from '../features/qaza-tracker/types';
 
@@ -35,7 +35,11 @@ function adjustmentSchema(millisecondsPerUnit: number) {
 }
 const fastingAdjustmentSchema = adjustmentSchema(60_000);
 const hijriAdjustmentSchema = adjustmentSchema(86_400_000);
-const methodSchema = z.union([1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 15].map((id) => z.literal(id)) as [z.ZodLiteral<number>, z.ZodLiteral<number>, ...z.ZodLiteral<number>[]]);
+const prayerAdjustmentItemSchema = finiteInteger.min(-60).max(60);
+const methodSchema = z.union(
+  [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 24].map((id) => z.literal(id)) as [z.ZodLiteral<number>, z.ZodLiteral<number>, ...z.ZodLiteral<number>[]],
+);
+const countryCodeSchema = z.string().regex(/^[A-Za-z]{0,2}$/).transform((value) => value.toUpperCase());
 const clockSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const textSchema = z.string().max(256);
 function validOr<T>(schema: z.ZodType<T>, value: unknown, fallback: T): T {
@@ -52,6 +56,15 @@ export function normalizeAppSettings(value: unknown, legacyOnboardingComplete = 
     const parsed = clockSchema.safeParse(savedJamaah[prayer]);
     if (parsed.success) jamaah[prayer] = parsed.data;
   }
+  const savedAdj = record(source.prayerAdjustments);
+  const prayerAdjustments: PrayerAdjustments = {
+    fajr: validOr(prayerAdjustmentItemSchema, savedAdj.fajr, DEFAULT_PRAYER_ADJUSTMENTS.fajr),
+    sunrise: validOr(prayerAdjustmentItemSchema, savedAdj.sunrise, DEFAULT_PRAYER_ADJUSTMENTS.sunrise),
+    dhuhr: validOr(prayerAdjustmentItemSchema, savedAdj.dhuhr, DEFAULT_PRAYER_ADJUSTMENTS.dhuhr),
+    asr: validOr(prayerAdjustmentItemSchema, savedAdj.asr, DEFAULT_PRAYER_ADJUSTMENTS.asr),
+    maghrib: validOr(prayerAdjustmentItemSchema, savedAdj.maghrib, DEFAULT_PRAYER_ADJUSTMENTS.maghrib),
+    isha: validOr(prayerAdjustmentItemSchema, savedAdj.isha, DEFAULT_PRAYER_ADJUSTMENTS.isha),
+  };
   const sections = Array.isArray(source.homeSections) ? source.homeSections.map(record) : [];
   const homeSections = defaultAppSettings.homeSections!.map((fallback) => {
     const saved = sections.find((section) => section.id === fallback.id) ?? {};
@@ -66,7 +79,9 @@ export function normalizeAppSettings(value: unknown, legacyOnboardingComplete = 
     method: validOr(methodSchema, source.method, DEFAULT_SETTINGS.method),
     madhab: source.madhab === null && !onboardingComplete ? null
       : validOr(z.union([z.literal(0), z.literal(1)]), source.madhab === 2 ? 0 : source.madhab, DEFAULT_SETTINGS.madhab),
+    autoMethod: validOr(z.boolean(), source.autoMethod, DEFAULT_SETTINGS.autoMethod),
     jamaahTimes: jamaah,
+    prayerAdjustments,
     suhoorAdjustment: validOr(fastingAdjustmentSchema, source.suhoorAdjustment ?? source.sehriAdjustment, DEFAULT_SETTINGS.suhoorAdjustment),
     iftarAdjustment: validOr(fastingAdjustmentSchema, source.iftarAdjustment, DEFAULT_SETTINGS.iftarAdjustment),
     hijriAdjustment: validOr(hijriAdjustmentSchema, source.hijriAdjustment, DEFAULT_SETTINGS.hijriAdjustment),
@@ -77,6 +92,7 @@ export function normalizeAppSettings(value: unknown, legacyOnboardingComplete = 
     longitude: validOr(z.number().finite().min(-180).max(180), source.longitude, value === undefined ? DEFAULT_SETTINGS.longitude! : null),
     city: validOr(textSchema, source.city, DEFAULT_SETTINGS.city!),
     country: validOr(textSchema, source.country, DEFAULT_SETTINGS.country!),
+    countryCode: validOr(countryCodeSchema, source.countryCode, DEFAULT_SETTINGS.countryCode ?? ''),
     manualLocation: validOr(z.boolean(), source.manualLocation, DEFAULT_SETTINGS.manualLocation),
     timeFormat: validOr(z.enum(['system', '12h', '24h']), source.timeFormat, DEFAULT_SETTINGS.timeFormat),
     // A malformed value resets only this preference; all valid siblings survive.

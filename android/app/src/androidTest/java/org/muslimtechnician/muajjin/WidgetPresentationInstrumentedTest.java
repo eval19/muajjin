@@ -11,21 +11,24 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.Layout;
+import android.text.Spanned;
 import android.text.StaticLayout;
 import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 import android.text.format.DateUtils;
+import android.text.style.ScaleXSpan;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Chronometer;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.RemoteViews;
 import android.widget.TextView;
 
@@ -55,11 +58,10 @@ public class WidgetPresentationInstrumentedTest {
     private static final String[] PRAYERS = {"fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"};
     private static final String[] VARIANTS = {"strip"};
     private static final int[] ROOTS = {R.id.widget_strip_root};
+    private static final int[] PRIMARY_GROUPS = {R.id.widget_primary_group};
+    private static final int[] BACKDROPS = {R.id.iv_mizan_backdrop};
     private static final int[] COUNTDOWNS = {R.id.tv_strip_countdown};
     private static final int[] LABELS = {R.id.tv_strip_label};
-    private static final int[] WARM_LABELS = {R.id.tv_strip_label_warm};
-    private static final int[] PROGRESS = {R.id.pb_widget_progress_green,R.id.pb_widget_progress_gold,
-        R.id.pb_widget_progress_amber,R.id.pb_widget_progress_soft_red};
     private static final Profile[] NORMAL = {
         new Profile(0, 160, 96)
     };
@@ -357,11 +359,12 @@ public class WidgetPresentationInstrumentedTest {
     private static Profile compactProfile(Rendered rendered, float height) {
         Chronometer clock =
             rendered.root.findViewById(COUNTDOWNS[rendered.profile.variant]);
+        View primary = rendered.root.findViewById(PRIMARY_GROUPS[rendered.profile.variant]);
         float density =
             rendered.context.getResources().getDisplayMetrics().density;
         float width = (clock.getMinWidth()
-            + rendered.root.getPaddingLeft()
-            + rendered.root.getPaddingRight()) / density - 2f;
+            + primary.getPaddingLeft()
+            + primary.getPaddingRight()) / density - 2f;
         return new Profile(rendered.profile.variant, width, height);
     }
 
@@ -500,8 +503,9 @@ public class WidgetPresentationInstrumentedTest {
                                 // A host tall enough to keep the label at both text sizes.
                                 Rendered rendered = render(new Profile(0, 190, 110), context, state);
                                 try {
-                                    TextView label = rendered.root.findViewById(state.isWarm
-                                        ? R.id.tv_strip_label_warm : R.id.tv_strip_label);
+                                    TextView label = rendered.root.findViewById(R.id.tv_strip_label);
+                                    View headerRow = rendered.root.findViewById(R.id.widget_header_row);
+                                    View primary = rendered.root.findViewById(R.id.widget_primary_group);
                                     TextView countdown = rendered.root.findViewById(R.id.tv_strip_countdown);
                                     assertEquals("Strip direction must follow the app language",
                                         rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR,
@@ -514,9 +518,14 @@ public class WidgetPresentationInstrumentedTest {
                                     assertEquals("Strip label sits on the reading edge: " + language + "/" + fixture,
                                         expected, startEdge, 1.5f);
                                     Rect card = bounds(rendered.root, rendered.root);
+                                    Rect headerRect = bounds(rendered.root, headerRow);
                                     Rect clock = bounds(rendered.root, countdown);
-                                    int inset = px(context, 12);
-                                    assertEquals("Strip countdown shares the label's reading edge: "
+                                    int inset = rtl ? primary.getPaddingRight() : primary.getPaddingLeft();
+                                    assertEquals("Strip header row sits on the reading edge: "
+                                        + language + "/" + fixture,
+                                        rtl ? card.right - inset : card.left + inset,
+                                        rtl ? headerRect.right : headerRect.left, 2f);
+                                    assertEquals("Strip countdown shares the header reading edge: "
                                         + language + "/" + fixture,
                                         rtl ? card.right - inset : card.left + inset,
                                         rtl ? clock.right : clock.left, 2f);
@@ -565,8 +574,8 @@ public class WidgetPresentationInstrumentedTest {
         return found;
     }
 
-    /** A short 2x1 host must still draw its progress line at both text sizes. */
-    @Test public void stripKeepsItsProgressLineWhenTheHostIsShort() throws Exception {
+    /** A short 2x1 host keeps Mizan Meridian Flood and unclipped text at both text sizes. */
+    @Test public void stripKeepsItsMeridianFloodWhenTheHostIsShort() throws Exception {
         target = instrumentation.getTargetContext();
         assertTrue(target.getPackageName().endsWith(".debug"));
         prepareSchedule(Calendar.OCTOBER, 13);
@@ -586,37 +595,18 @@ public class WidgetPresentationInstrumentedTest {
                                     Profile profile = new Profile(0, width, height);
                                     Rendered rendered = render(profile, context, state);
                                     try {
-                                        View bar = rendered.root.findViewById(R.id.pb_widget_progress_green);
-                                        assertNotNull(bar);
-                                        int[] barPos = new int[2], rootPos = new int[2];
-                                        bar.getLocationInWindow(barPos);
-                                        rendered.root.getLocationInWindow(rootPos);
-                                        int bottom = barPos[1] - rootPos[1] + bar.getHeight();
+                                        ImageView backdrop = rendered.root.findViewById(R.id.iv_mizan_backdrop);
+                                        assertNotNull(backdrop);
                                         String tag = language + (large ? "-larger" : "-normal")
                                             + "-" + Math.round(width) + "x" + Math.round(height);
-                                        assertTrue("Progress bar must be visible: " + tag,
-                                            bar.getVisibility() == View.VISIBLE && bar.getHeight() > 0);
-                                        assertTrue("Progress bar must stay inside the widget: " + tag
-                                            + " bottom=" + bottom + " root=" + rendered.root.getHeight(),
-                                            bottom <= rendered.root.getHeight());
-                                        Bitmap shot = Bitmap.createBitmap(rendered.host.getWidth(),
-                                            rendered.host.getHeight(), Bitmap.Config.ARGB_8888);
-                                        rendered.host.draw(new Canvas(shot));
-                                        int best = 0;
-                                        for (int y = Math.max(7, (int) (shot.getHeight() * 0.62f));
-                                             y < shot.getHeight() - 2; y++) {
-                                            int count = 0;
-                                            for (int x = 0; x < shot.getWidth(); x++) {
-                                                int c = shot.getPixel(x, y), b0 = shot.getPixel(x, y - 6);
-                                                int diff = Math.abs(((c >> 16) & 0xff) - ((b0 >> 16) & 0xff))
-                                                    + Math.abs(((c >> 8) & 0xff) - ((b0 >> 8) & 0xff))
-                                                    + Math.abs((c & 0xff) - (b0 & 0xff));
-                                                if (diff > 9) count++;
-                                            }
-                                            best = Math.max(best, count);
-                                        }
-                                        assertTrue("Progress line must be drawn: " + tag + " band=" + best
-                                            + " of " + shot.getWidth(), best > shot.getWidth() * 3 / 4);
+                                        assertEquals("Backdrop must be visible: " + tag,
+                                            View.VISIBLE, backdrop.getVisibility());
+                                        assertEquals("Backdrop width fills card: " + tag,
+                                            rendered.root.getWidth(), backdrop.getWidth());
+                                        assertEquals("Backdrop height fills card: " + tag,
+                                            rendered.root.getHeight(), backdrop.getHeight());
+                                        verifyMizanBackdropPixels(rendered, "dark".equals(theme(context)));
+                                        verifyTextGeometry(rendered.root, rendered.root);
                                     } finally {
                                         surface.removeView(rendered.host);
                                     }
@@ -625,7 +615,7 @@ public class WidgetPresentationInstrumentedTest {
                         }
                     }
                 } catch (Exception error) {
-                    throw new AssertionError("Short-host progress fixture failed", error);
+                    throw new AssertionError("Short-host Mizan flood fixture failed", error);
                 }
             });
         } finally {
@@ -636,7 +626,7 @@ public class WidgetPresentationInstrumentedTest {
         }
     }
 
-    /** One UI tall 2x1 cells center Strip vertically. */
+    /** One UI tall 2x1 cells center Mizan content vertically. */
     @Test public void oneUiAndDenseGridSizesPreserveVariantsAndCenterStrip() throws Exception {
         openHost();
         try {
@@ -646,14 +636,15 @@ public class WidgetPresentationInstrumentedTest {
                     PrayerWidgetHelper.WidgetTimelineState s = state(context, "en", "midday");
                     Rendered tallStrip = render(new Profile(0, 180, 150), context, s);
                     try {
-                        Rect primary = bounds(tallStrip.root, tallStrip.root.findViewById(R.id.widget_primary_group));
-                        Rect bar = bounds(tallStrip.root, tallStrip.root.findViewById(R.id.widget_progress_container));
-                        int topSurplus = primary.top - tallStrip.root.getPaddingTop();
-                        int bottomSurplus = tallStrip.root.getHeight() - tallStrip.root.getPaddingBottom() - bar.bottom;
-                        assertTrue("Tall Strip must center content instead of leaving an empty top void: top="
+                        View primary = tallStrip.root.findViewById(R.id.widget_primary_group);
+                        Rect header = bounds(tallStrip.root, tallStrip.root.findViewById(R.id.widget_header_row));
+                        Rect clock = bounds(tallStrip.root, tallStrip.root.findViewById(R.id.tv_strip_countdown));
+                        int topSurplus = header.top - primary.getPaddingTop();
+                        int bottomSurplus = tallStrip.root.getHeight() - primary.getPaddingBottom() - clock.bottom;
+                        assertTrue("Tall Mizan strip must center content vertically: top="
                             + topSurplus + " bottom=" + bottomSurplus, Math.abs(topSurplus - bottomSurplus) <= px(context, 4));
-                        assertTrue("Strip bar must stay tight below countdown: " + (bar.top - primary.bottom),
-                            bar.top >= primary.bottom && bar.top - primary.bottom <= px(context, 8));
+                        assertTrue("Header and countdown must preserve breathing room: " + (clock.top - header.bottom),
+                            clock.top >= header.bottom && clock.top - header.bottom <= px(context, 16));
                     } finally {
                         surface.removeView(tallStrip.host);
                     }
@@ -745,10 +736,10 @@ public class WidgetPresentationInstrumentedTest {
                             for (Profile profile : compactBounds) {
                                 Rendered rendered = render(profile, context, snapshot);
                                 try {
-                                    View bar = rendered.root.findViewById(R.id.pb_widget_progress_green);
-                                    Rect barRect = bounds(rendered.root, bar);
-                                    assertTrue("Bar clipped on Larger text " + phoneTag + "/" + appLang + " " + profile.name(),
-                                        barRect.bottom <= rendered.root.getHeight() - rendered.root.getPaddingBottom() + 1);
+                                    ImageView backdrop = rendered.root.findViewById(R.id.iv_mizan_backdrop);
+                                    assertNotNull("Missing Mizan backdrop", backdrop);
+                                    assertTrue("Backdrop clipped on Larger text " + phoneTag + "/" + appLang + " " + profile.name(),
+                                        backdrop.getHeight() <= rendered.root.getHeight() + 1);
                                     verifyTextGeometry(rendered.root, rendered.root);
                                 } finally {
                                     surface.removeView(rendered.host);
@@ -986,35 +977,73 @@ public class WidgetPresentationInstrumentedTest {
         }
     }
 
-    private void verifyProgressPixels(Rendered rendered,ProgressBar progress) {
-        int expected;
-        if (Build.VERSION.SDK_INT >= 31) {
-            expected = expectedFill(rendered.context, rendered.state);
-        } else {
-            int color;
-            switch(rendered.state.progressStage) {
-                case GOLD:color=R.color.w_progress_gold;break;
-                case AMBER:color=R.color.w_progress_amber;break;
-                case SOFT_RED:color=R.color.w_progress_soft_red;break;
-                default:color=R.color.w_accent;break;
-            }
-            expected = rendered.context.getColor(color);
+    private static boolean effectiveNight(Rendered rendered) {
+        String themeMode = rendered.state.presentation.theme;
+        return "dark".equals(themeMode)
+            || ("system".equals(themeMode) && "dark".equals(theme(rendered.context)));
+    }
+
+    private void verifyMizanBackdropPixels(Rendered rendered, boolean nightMode) {
+        ImageView bg = rendered.root.findViewById(BACKDROPS[rendered.profile.variant]);
+        assertNotNull("Missing Mizan backdrop ImageView", bg);
+        assertEquals("Mizan backdrop must stay visible", View.VISIBLE, bg.getVisibility());
+        Drawable d = bg.getDrawable();
+        assertTrue("Mizan backdrop must hold a BitmapDrawable", d instanceof BitmapDrawable);
+        Bitmap bmp = ((BitmapDrawable) d).getBitmap();
+        assertNotNull("Mizan backdrop Bitmap missing", bmp);
+
+        Context expectedCtx = themed(nightMode);
+        PrayerWidgetHelper.WidgetTimelineState s = rendered.state;
+        PrayerWidgetHelper.HeaderTone tone = PrayerWidgetHelper.headerTone(s);
+        boolean compactRadius = rendered.profile.height > 0f && rendered.profile.height <= 76f;
+        boolean rtl = "rtl".equals(s.presentation.direction);
+
+        if (s.progressStage == WidgetProgress.UNAVAILABLE) {
+            int expectedSurface = expectedCtx.getColor(R.color.w_mizan_surface);
+            int y = bmp.getHeight() / 2;
+            assertEquals("Recovery left interior keeps clean surface",
+                expectedSurface, bmp.getPixel(bmp.getWidth() / 4, y));
+            assertEquals("Recovery right interior keeps clean surface",
+                expectedSurface, bmp.getPixel((bmp.getWidth() * 3) / 4, y));
+            return;
         }
-        int fillWidth=progress.getWidth()*rendered.state.progress/1000;
-        if(fillWidth<px(rendered.context,4)) return;
-        Bitmap bitmap=Bitmap.createBitmap(progress.getWidth(),progress.getHeight(),Bitmap.Config.ARGB_8888);
-        try {
-            progress.jumpDrawablesToCurrentState();
-            progress.draw(new Canvas(bitmap));
-            int y=bitmap.getHeight()/2;
-            boolean rtl=progress.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
-            int fillX=rtl?bitmap.getWidth()-1-fillWidth/2:fillWidth/2;
-            assertEquals("Native progress fill does not match the semantic stage",
-                expected,bitmap.getPixel(fillX,y));
-            if(bitmap.getWidth()-fillWidth>=px(rendered.context,4))
-                assertEquals("Stage recolored or removed the track",rendered.context.getColor(R.color.w_track),
-                    bitmap.getPixel(rtl?(bitmap.getWidth()-fillWidth)/2:(fillWidth+bitmap.getWidth())/2,y));
-        } finally {bitmap.recycle();}
+
+        int floodColorRes;
+        int surfaceColorRes;
+        switch (tone) {
+            case URGENT:
+                floodColorRes = R.color.w_mizan_flood_warm;
+                surfaceColorRes = R.color.w_warm_surface;
+                break;
+            case APPROACHING_WARM:
+                floodColorRes = R.color.w_mizan_flood_warm;
+                surfaceColorRes = R.color.w_mizan_surface;
+                break;
+            case APPROACHING:
+                floodColorRes = R.color.w_mizan_flood_gold;
+                surfaceColorRes = R.color.w_mizan_surface;
+                break;
+            case CALM:
+            default:
+                floodColorRes = R.color.w_mizan_flood_calm;
+                surfaceColorRes = R.color.w_mizan_surface;
+                break;
+        }
+
+        int[] fx = WidgetMizanBackdrop.floodAndSurfaceSampleX(
+            expectedCtx, rendered.profile.width, rendered.profile.height, compactRadius, s.progress, rtl);
+        if (s.progress >= 100 && s.progress <= 900) {
+            assertEquals("Mizan flood matches HeaderTone " + tone + " rtl=" + rtl,
+                expectedCtx.getColor(floodColorRes), bmp.getPixel(fx[0], fx[2]));
+            assertEquals("Mizan unfilled surface matches HeaderTone " + tone + " rtl=" + rtl,
+                expectedCtx.getColor(surfaceColorRes), bmp.getPixel(fx[1], fx[2]));
+        }
+
+        int[] capPt = WidgetMizanBackdrop.capSamplePoint(
+            expectedCtx, rendered.profile.width, rendered.profile.height, compactRadius, s.progress, rtl);
+        int expectedCap = expectedFill(expectedCtx, s);
+        assertChannelDelta("Mizan meridian cap matches OKLab sample at progress " + s.progress,
+            expectedCap, bmp.getPixel(capPt[0], capPt[1]), 1);
     }
 
     private static int expectedFill(Context context, PrayerWidgetHelper.WidgetTimelineState state) {
@@ -1070,39 +1099,42 @@ public class WidgetPresentationInstrumentedTest {
         } else assertEquals("Stopped recovery countdown", "—", clock.getText().toString());
 
         if (p.variant < 5) {
-            text(root, s.isWarm ? WARM_LABELS[p.variant] : LABELS[p.variant], s.label);
-            assertEquals("Old label state survived reapply", View.GONE,
-                root.findViewById(s.isWarm ? LABELS[p.variant] : WARM_LABELS[p.variant]).getVisibility());
-        }
-        if (p.variant < 5) {
-            ProgressBar progress=null;
-            int visible=0;
-            for(int progressId:PROGRESS) {
-                ProgressBar candidate=root.findViewById(progressId);
-                assertNotNull("Missing shared progress stage",candidate);
-                if(candidate.getVisibility()==View.VISIBLE) {progress=candidate;visible++;}
+            text(root, LABELS[p.variant], s.label);
+            PrayerWidgetHelper.HeaderTone tone = PrayerWidgetHelper.headerTone(s);
+            View dot = root.findViewById(R.id.iv_strip_dot);
+            assertEquals("Mizan dot visible strictly for URGENT",
+                tone == PrayerWidgetHelper.HeaderTone.URGENT ? View.VISIBLE : View.GONE,
+                dot.getVisibility());
+            boolean nightMode = effectiveNight(rendered);
+            int expectedLabelColor;
+            switch (tone) {
+                case URGENT:
+                case APPROACHING_WARM:
+                    expectedLabelColor = rendered.context.getColor(
+                        nightMode ? R.color.w_dark_warm_text : R.color.w_light_warm_text);
+                    break;
+                case APPROACHING:
+                    expectedLabelColor = rendered.context.getColor(
+                        nightMode ? R.color.w_dark_gold_text : R.color.w_light_gold_text);
+                    break;
+                case RECOVERY:
+                    expectedLabelColor = rendered.context.getColor(
+                        nightMode ? R.color.w_dark_text_primary : R.color.w_light_text_primary);
+                    break;
+                case CALM:
+                default:
+                    expectedLabelColor = rendered.context.getColor(
+                        nightMode ? R.color.w_dark_accent : R.color.w_light_accent);
+                    break;
             }
-            boolean available=s.progressStage!=WidgetProgress.UNAVAILABLE;
-            assertEquals("Exactly one live stage; no recovery stage",available?1:0,visible);
-            assertEquals("Recovery must not advertise an inactive progress display",
-                available?View.VISIBLE:View.GONE,root.findViewById(R.id.widget_progress_container).getVisibility());
-            if(available) {
-            assertNotNull(progress);
-            if (Build.VERSION.SDK_INT >= 31)
-                assertEquals("API 31+ owns the fill through the shared green bar",
-                    R.id.pb_widget_progress_green, progress.getId());
-            assertEquals(1000,progress.getMax());assertEquals(s.progress,progress.getProgress());
-            verifyProgressPixels(rendered,progress);
-            Rect bar = bounds(root, progress), countdown = bounds(root, clock);
-            View primaryView = root.findViewById(R.id.widget_primary_group);
-            Rect primary = bounds(root, primaryView);
-            assertTrue("Progress overlaps the live countdown", bar.top >= countdown.bottom);
-            assertTrue("Primary/progress gap expands or overlaps: " + (bar.top - primary.bottom),
-                bar.top >= primary.bottom && bar.top - primary.bottom <= px(rendered.context, 16));
-            assertEquals("Progress start edge", root.getPaddingLeft(), bar.left);
-            assertEquals("Progress end edge", root.getWidth() - root.getPaddingRight(), bar.right);
-            assertTrue("Progress geometry changed by state", Math.abs(bar.height() - px(rendered.context, 4)) <= 1);
-            }
+            assertEquals("Label tone color matches HeaderTone: " + tone,
+                expectedLabelColor, ((TextView) root.findViewById(LABELS[p.variant])).getCurrentTextColor());
+            CharSequence desc = root.getContentDescription();
+            assertNotNull("Root contentDescription missing", desc);
+            assertEquals("Root contentDescription matches summary",
+                s.valid ? s.summaryText : s.label, desc.toString());
+
+            verifyMizanBackdropPixels(rendered, nightMode);
         }
         verifyTextGeometry(root, root);
     }
@@ -1119,9 +1151,8 @@ public class WidgetPresentationInstrumentedTest {
         assertNotSame("Bold widget typeface resolved to the regular face", regular, bold);
     }
 
-    /** Native-host proof of the sampled fill; never a production preview override. */
+    /** Native-host proof of Mizan OKLab meridian caps across every anchor and interior midpoint. */
     @Test public void approvedPaletteDrivesEveryAnchorAndInteriorOnTheNewPath() throws Exception {
-        assumeTrue("Sampled fill requires API 31+", Build.VERSION.SDK_INT >= 31);
         openHost();
         try {
             auditFillContrast();
@@ -1131,39 +1162,34 @@ public class WidgetPresentationInstrumentedTest {
                         Context context = themed(night);
                         int[] anchors = night ? DARK_PALETTE : LIGHT_PALETTE;
                         int[] interior = night ? DARK_INTERIOR : LIGHT_INTERIOR;
-                        // Anchor 11 is sampled just before the target: the live
-                        // timeline advances at the exact boundary, so an expired
-                        // frame is helper-only.
                         for (int anchor = 0; anchor <= 11; anchor++) {
                             long now = anchor == 11 ? day.asr - 1
                                 : day.dhuhr + Math.round((day.asr - day.dhuhr) * (anchor / 11.0));
                             Rendered rendered = render(NORMAL[0], context,
                                 stateAt(context, now, "en"));
-                            assertProgressFill(rendered, anchors[anchor], 1);
+                            assertMizanCapFill(rendered, night, anchors[anchor], 1);
                             if (capture) capture(rendered,
                                 "progress-" + (night ? "dark" : "light") + "-anchor" + anchor);
                             surface.removeView(rendered.host);
                         }
                         for (int segment = 1; segment <= 10; segment++) {
                             Rendered rendered = renderVariant(context, 0, (segment + 0.5) / 11.0, "en");
-                            assertProgressFill(rendered, interior[segment], 1);
+                            assertMizanCapFill(rendered, night, interior[segment], 1);
                             if (capture) capture(rendered,
                                 "progress-" + (night ? "dark" : "light") + "-interior" + segment);
                             surface.removeView(rendered.host);
                         }
                         for (double fraction : new double[]{0, 0.02, 0.5, 0.98}) {
                             Rendered rendered = renderVariant(context, 0, fraction, "en");
-                            assertProgressFill(rendered, fraction <= 1.0 / 11
+                            assertMizanCapFill(rendered, night, fraction <= 1.0 / 11
                                 ? anchors[0]
                                 : expectedFill(context, rendered.state), 1);
                             surface.removeView(rendered.host);
                         }
-                        for (int variant : new int[]{0}) {
-                            for (String language : new String[]{"en", "ar"}) {
-                                Rendered rendered = renderVariant(context, variant, 6.5 / 11.0, language);
-                                assertProgressFill(rendered, expectedFill(context, rendered.state), 1);
-                                surface.removeView(rendered.host);
-                            }
+                        for (String language : new String[]{"en", "ar"}) {
+                            Rendered rendered = renderVariant(context, 0, 6.5 / 11.0, language);
+                            assertMizanCapFill(rendered, night, expectedFill(context, rendered.state), 1);
+                            surface.removeView(rendered.host);
                         }
                     }
                 } catch (Throwable error) {
@@ -1173,11 +1199,11 @@ public class WidgetPresentationInstrumentedTest {
         } finally {
             closeHost();
         }
-        assertTrue("Sampled progress-fill defects:\n" + joinFailures(), failures.isEmpty());
+        assertTrue("Sampled Mizan cap defects:\n" + joinFailures(), failures.isEmpty());
     }
 
     @Test public void hostConfigurationSelectsThePaletteWithoutAnotherDispatch() throws Exception {
-        assumeTrue("Sampled fill requires API 31+", Build.VERSION.SDK_INT >= 31);
+        assumeTrue("Host configuration switching requires API 31+", Build.VERSION.SDK_INT >= 31);
         openHost();
         try {
             instrumentation.runOnMainSync(() -> {
@@ -1187,15 +1213,12 @@ public class WidgetPresentationInstrumentedTest {
                     RemoteViews remote = PrayerWidgetHelper.createWidgetViews(light, state, 0, 160, 96);
                     Rendered lightRender = renderRemote(remote, light, state);
                     Rendered darkRender = renderRemote(remote, dark, state);
-                    // The same elapsed fraction selects each host's own palette.
-                    int lightExpected = 0xFF0B6E5B;
-                    int darkExpected = 0xFFFACC15;
-                    assertProgressFill(lightRender, lightExpected, 0);
-                    assertProgressFill(darkRender, darkExpected, 0);
+                    assertMizanCapFill(lightRender, false, LIGHT_PALETTE[6], 0);
+                    assertMizanCapFill(darkRender, true, DARK_PALETTE[6], 0);
                     assertEquals("Host theme must not change elapsed fill",
                         lightRender.state.progress, darkRender.state.progress);
                     remote.reapply(dark, darkRender.root);
-                    assertProgressFill(darkRender, darkExpected, 0);
+                    assertMizanCapFill(darkRender, true, DARK_PALETTE[6], 0);
                     if (capture) {
                         capture(lightRender, "progress-theme-light-host");
                         capture(darkRender, "progress-theme-dark-host");
@@ -1212,8 +1235,7 @@ public class WidgetPresentationInstrumentedTest {
         assertTrue("Theme-qualified fill defects:\n" + joinFailures(), failures.isEmpty());
     }
 
-    @Test public void reapplyResetsUrgentFillAndHidesUnavailableBars() throws Exception {
-        assumeTrue("Sampled fill requires API 31+", Build.VERSION.SDK_INT >= 31);
+    @Test public void reapplyResetsUrgentToneAndHidesRecoveryFlood() throws Exception {
         openHost();
         try {
             instrumentation.runOnMainSync(() -> {
@@ -1221,13 +1243,15 @@ public class WidgetPresentationInstrumentedTest {
                     Context context = themed(false);
                     PrayerWidgetHelper.WidgetTimelineState urgent = fractionState(context, 0.995, "en");
                     int urgentColor = expectedFill(context, urgent);
-                    assertChannelDelta("Near-target fill", LIGHT_PALETTE[11], urgentColor, 12);
+                    assertChannelDelta("Near-target cap", LIGHT_PALETTE[11], urgentColor, 12);
                     Rendered rendered = render(NORMAL[0], context, urgent);
-                    assertProgressFill(rendered, urgentColor, 0);
+                    assertMizanCapFill(rendered, false, urgentColor, 0);
+                    assertEquals(View.VISIBLE, rendered.root.findViewById(R.id.iv_strip_dot).getVisibility());
+
                     PrayerWidgetHelper.WidgetTimelineState fresh = fractionState(context, 0.05, "en");
-                    int freshColor = context.getColor(R.color.w_accent);
+                    int freshColor = expectedFill(context, fresh);
                     Rendered other = render(NORMAL[0], context, fresh);
-                    assertProgressFill(other, freshColor, 0);
+                    assertMizanCapFill(other, false, freshColor, 0);
 
                     RemoteViews next = PrayerWidgetHelper.createWidgetViews(context, fresh, 0, 160, 96);
                     assertEquals("Reapply needs the same composition", rendered.layoutId, next.getLayoutId());
@@ -1235,18 +1259,18 @@ public class WidgetPresentationInstrumentedTest {
                     layoutHost(rendered.host, context, rendered.profile);
                     Rendered rebound = new Rendered(context, rendered.profile, rendered.host,
                         rendered.root, fresh, next.getLayoutId());
-                    assertProgressFill(rebound, freshColor, 0);
-                    assertProgressFill(other, freshColor, 0);
+                    assertMizanCapFill(rebound, false, freshColor, 0);
+                    assertEquals(View.GONE, rendered.root.findViewById(R.id.iv_strip_dot).getVisibility());
 
                     PrayerWidgetHelper.WidgetTimelineState invalid = state(context, "en", "invalid");
                     RemoteViews none = PrayerWidgetHelper.createWidgetViews(context, invalid, 0, 160, 96);
                     none.reapply(context, rendered.root);
                     layoutHost(rendered.host, context, rendered.profile);
-                    assertEquals("Unavailable data must hide the bar",
-                        View.GONE, rendered.root.findViewById(R.id.widget_progress_container).getVisibility());
-                    for (int id : PROGRESS)
-                        assertEquals("Unavailable data left a live bar", View.GONE,
-                            rendered.root.findViewById(id).getVisibility());
+                    Rendered rec = new Rendered(context, rendered.profile, rendered.host,
+                        rendered.root, invalid, none.getLayoutId());
+                    verifyMizanBackdropPixels(rec, false);
+                    assertEquals("Recovery hides dot", View.GONE,
+                        rendered.root.findViewById(R.id.iv_strip_dot).getVisibility());
                     if (capture) capture(rebound, "progress-reset-after-urgent");
                     surface.removeView(rendered.host);
                     surface.removeView(other.host);
@@ -1257,7 +1281,7 @@ public class WidgetPresentationInstrumentedTest {
         } finally {
             closeHost();
         }
-        assertTrue("Fill reset defects:\n" + joinFailures(), failures.isEmpty());
+        assertTrue("Mizan reset defects:\n" + joinFailures(), failures.isEmpty());
     }
 
     @Test public void forcedAppThemesOverrideOppositeHostsAcrossEveryVariant() throws Exception {
@@ -1324,9 +1348,8 @@ public class WidgetPresentationInstrumentedTest {
     }
 
     @Test public void systemThemeRemoteViewsFollowEachHostAcrossEveryVariant() throws Exception {
-        // Resource-valued RemoteViews color actions were added in API 31.
-        // Older devices resolve colors on the next native dispatch (covered by
-        // the theme-transition test), not when reusing an old serialized payload.
+        // Resource-valued RemoteViews icon/color actions were added in API 31.
+        // Older devices resolve colors/bitmaps on the next native dispatch.
         assumeTrue(Build.VERSION.SDK_INT >= 31);
         openHost();
         try {
@@ -1339,8 +1362,6 @@ public class WidgetPresentationInstrumentedTest {
                             profile.variant, profile.width, profile.height);
                         for (boolean hostNight : new boolean[]{false, true}) {
                             Context host = themed(hostNight);
-                            // Reuse one dispatch. Device mode must be resolved by the
-                            // host even when the app does not send another update.
                             Rendered rendered = renderRemote(remote, host, snapshot, profile);
                             try {
                                 assertThemeOutput(rendered, hostNight);
@@ -1373,23 +1394,23 @@ public class WidgetPresentationInstrumentedTest {
     private void assertThemeOutput(Rendered rendered, boolean night) throws Exception {
         String tag = rendered.profile.name() + " expected=" + (night ? "dark" : "light");
         int variant = rendered.profile.variant;
-        int[] background = drawablePixels(rendered.root.getBackground());
         TextView countdown = rendered.root.findViewById(COUNTDOWNS[variant]);
         assertEquals(tag + ": actual countdown text", night ? 0xFFEEF3F0 : 0xFF14201B,
             countdown.getCurrentTextColor());
-        assertEquals(tag + ": actual card surface", night ? 0xFF1B211E : 0xFFFBFCFB,
-            background[32 * 64 + 32]);
-        boolean borderFound = false;
-        for (int pixel : background)
-            if (pixel == (night ? 0xFF37423D : 0xFFE3E9E5)) borderFound = true;
-        assertTrue(tag + ": actual card border", borderFound);
+        ImageView backdrop = rendered.root.findViewById(BACKDROPS[variant]);
+        assertTrue(tag + ": missing backdrop bitmap", backdrop.getDrawable() instanceof BitmapDrawable);
+        Bitmap bmp = ((BitmapDrawable) backdrop.getDrawable()).getBitmap();
+        int y = bmp.getHeight() / 2;
+        assertEquals(tag + ": actual Mizan flood color",
+            night ? 0xFF1A342B : 0xFFE5F3EC, bmp.getPixel(bmp.getWidth() / 4, y));
+        assertEquals(tag + ": actual Mizan surface color",
+            night ? 0xFF141A17 : 0xFFFCFDFC, bmp.getPixel((bmp.getWidth() * 3) / 4, y));
+
+        Context expectedContext = themed(night);
         TextView label = rendered.root.findViewById(LABELS[variant]);
         assertEquals(tag + ": actual prayer label",
-            rendered.context.getColor(R.color.w_accent), label.getCurrentTextColor());
-        assertThemeProgress(rendered, night);
-        // Compare all visible text/decorations with a native system-mode render
-        // in the requested palette, not with renderer action IDs or wiring.
-        Context expectedContext = themed(night);
+            expectedContext.getColor(R.color.w_accent), label.getCurrentTextColor());
+        assertMizanCapFill(rendered, night, night ? DARK_PALETTE[6] : LIGHT_PALETTE[6], 1);
         Rendered expected = render(rendered.profile, expectedContext, themeState(expectedContext, "system"));
         try {
             assertThemeDecorations(rendered.root, expected.root);
@@ -1403,8 +1424,13 @@ public class WidgetPresentationInstrumentedTest {
         if (actual.getId() != View.NO_ID) {
             View reference = referenceRoot.findViewById(actual.getId());
             assertNotNull("Missing visible presentation element " + actual.getId(), reference);
-            assertArrayEquals("Theme reapply retained a stale decoration at " + actual.getId(),
+            assertArrayEquals("Theme reapply retained a stale background at " + actual.getId(),
                 drawablePixels(reference.getBackground()), drawablePixels(actual.getBackground()));
+            if (actual instanceof ImageView && reference instanceof ImageView) {
+                assertArrayEquals("Theme reapply retained a stale image drawable at " + actual.getId(),
+                    drawablePixels(((ImageView) reference).getDrawable()),
+                    drawablePixels(((ImageView) actual).getDrawable()));
+            }
             if (actual instanceof TextView) {
                 assertTrue("Text presentation changed kind", reference instanceof TextView);
                 assertEquals("Theme reapply retained stale text color at " + actual.getId(),
@@ -1418,91 +1444,31 @@ public class WidgetPresentationInstrumentedTest {
         }
     }
 
-    private void assertThemeProgress(Rendered rendered, boolean night) {
-        ProgressBar visible = null;
-        int count = 0;
-        for (int id : PROGRESS) {
-            ProgressBar bar = rendered.root.findViewById(id);
-            assertNotNull("Missing progress stage", bar);
-            if (bar.getVisibility() == View.VISIBLE) {
-                visible = bar;
-                count++;
-            }
-        }
-        assertEquals("Exactly one themed progress bar is live", 1, count);
-        assertEquals("Theme must not change elapsed progress", rendered.state.progress, visible.getProgress());
-        int fill;
-        if (Build.VERSION.SDK_INT >= 31) {
-            fill = night ? DARK_PALETTE[6] : LIGHT_PALETTE[6];
-        } else {
-            switch (rendered.state.progressStage) {
-                case GOLD: fill = night ? 0xFFCBB568 : 0xFF8A6A20; break;
-                case AMBER: fill = night ? 0xFFD99A64 : 0xFFB45C28; break;
-                case SOFT_RED: fill = night ? 0xFFD98C89 : 0xFFB55350; break;
-                default: fill = night ? 0xFF5FD3B5 : 0xFF0B6E5B; break;
-            }
-        }
-        Bitmap bitmap = Bitmap.createBitmap(visible.getWidth(), visible.getHeight(), Bitmap.Config.ARGB_8888);
-        try {
-            visible.jumpDrawablesToCurrentState();
-            visible.draw(new Canvas(bitmap));
-            int fillWidth = visible.getWidth() * rendered.state.progress / 1000;
-            int y = bitmap.getHeight() / 2;
-            boolean rtl = visible.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-            int fillX = rtl ? bitmap.getWidth() - 1 - fillWidth / 2 : fillWidth / 2;
-            int trackX = rtl ? (bitmap.getWidth() - fillWidth) / 2
-                : (fillWidth + bitmap.getWidth()) / 2;
-            assertChannelDelta("Actual themed progress fill", fill, bitmap.getPixel(fillX, y), 1);
-            assertEquals("Actual themed progress track", night ? 0xFF29352F : 0xFFEBF0EE,
-                bitmap.getPixel(trackX, y));
-        } finally {
-            bitmap.recycle();
-        }
-    }
-
-    @Test public void legacyProgressGroupsKeepForcedAndSystemPalettes() {
+    @Test public void legacyBitmapFallbackRendersForcedAndSystemMizanPalettes() throws Exception {
         openHost();
         try {
             instrumentation.runOnMainSync(() -> {
-                int[] layouts = {R.layout.widget_progress_system, R.layout.widget_progress_light, R.layout.widget_progress_dark};
-                int[][] colors = {
-                    {0xFF0B6E5B, 0xFF8A6A20, 0xFFB45C28, 0xFFB55350},
-                    {0xFF5FD3B5, 0xFFCBB568, 0xFFD99A64, 0xFFD98C89}
-                };
-                for (boolean hostNight : new boolean[]{false, true}) {
-                    Context context = themed(hostNight);
-                    for (int mode = 0; mode < layouts.length; mode++) {
-                        boolean night = mode == 0 ? hostNight : mode == 2;
-                        for (int stage = 0; stage < PROGRESS.length; stage++) {
-                            RemoteViews remote = new RemoteViews(context.getPackageName(), layouts[mode]);
-                            for (int i = 0; i < PROGRESS.length; i++)
-                                remote.setViewVisibility(PROGRESS[i], i == stage ? View.VISIBLE : View.GONE);
-                            remote.setProgressBar(PROGRESS[stage], 1000, 500, false);
-                            FrameLayout host = new FrameLayout(context);
-                            View view = remote.apply(context, host);
-                            host.addView(view);
-                            surface.addView(host, new FrameLayout.LayoutParams(160, 8));
-                            try {
-                                host.measure(View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY),
-                                    View.MeasureSpec.makeMeasureSpec(8, View.MeasureSpec.EXACTLY));
-                                host.layout(0, 0, 160, 8);
-                                ProgressBar bar = view.findViewById(PROGRESS[stage]);
-                                Bitmap bitmap = Bitmap.createBitmap(bar.getWidth(), bar.getHeight(), Bitmap.Config.ARGB_8888);
-                                try {
-                                    bar.jumpDrawablesToCurrentState();
-                                    bar.draw(new Canvas(bitmap));
-                                    assertEquals("Legacy forced/system fill", colors[night ? 1 : 0][stage],
-                                        bitmap.getPixel(bitmap.getWidth() / 4, bitmap.getHeight() / 2));
-                                    assertEquals("Legacy forced/system track", night ? 0xFF29352F : 0xFFEBF0EE,
-                                        bitmap.getPixel(bitmap.getWidth() * 3 / 4, bitmap.getHeight() / 2));
-                                } finally {
-                                    bitmap.recycle();
-                                }
-                            } finally {
-                                surface.removeView(host);
-                            }
-                        }
+                try {
+                    for (boolean night : new boolean[]{false, true}) {
+                        Context ctx = themed(night);
+                        PrayerWidgetHelper.WidgetTimelineState calm = state(ctx, "en", "midday");
+                        Bitmap calmBmp = WidgetMizanBackdrop.render(
+                            ctx, night, calm, PrayerWidgetHelper.HeaderTone.CALM, 160f, 96f, false, false);
+                        assertEquals("Legacy calm flood", ctx.getColor(R.color.w_mizan_flood_calm),
+                            calmBmp.getPixel(calmBmp.getWidth() / 6, calmBmp.getHeight() / 2));
+                        assertEquals("Legacy calm surface", ctx.getColor(R.color.w_mizan_surface),
+                            calmBmp.getPixel((calmBmp.getWidth() * 5) / 6, calmBmp.getHeight() / 2));
+                        calmBmp.recycle();
+
+                        PrayerWidgetHelper.WidgetTimelineState urgent = state(ctx, "en", "warm");
+                        Bitmap urgentBmp = WidgetMizanBackdrop.render(
+                            ctx, night, urgent, PrayerWidgetHelper.HeaderTone.URGENT, 160f, 96f, false, false);
+                        assertEquals("Legacy urgent warm flood", ctx.getColor(R.color.w_mizan_flood_warm),
+                            urgentBmp.getPixel(urgentBmp.getWidth() / 2, urgentBmp.getHeight() / 2));
+                        urgentBmp.recycle();
                     }
+                } catch (Exception error) {
+                    throw new AssertionError("Legacy Mizan bitmap fallback failed", error);
                 }
             });
         } finally {
@@ -1586,68 +1552,44 @@ public class WidgetPresentationInstrumentedTest {
         return new Rendered(context, profile, host, root, state, remote.getLayoutId());
     }
 
-    private void assertProgressFill(Rendered rendered, int expected, int tolerance) {
-        ViewGroup root = rendered.root;
-        ProgressBar visible = null;
-        int count = 0;
-        for (int id : PROGRESS) {
-            ProgressBar bar = root.findViewById(id);
-            if (bar.getVisibility() == View.VISIBLE) {
-                visible = bar;
-                count++;
-            }
-        }
-        assertEquals("Exactly one bar is live", 1, count);
-        assertEquals("API 31+ uses the shared green bar",
-            R.id.pb_widget_progress_green, visible.getId());
-        assertEquals("Progress scale changed", 1000, visible.getMax());
-        assertEquals("Progress value changed", rendered.state.progress, visible.getProgress());
-        int fillWidth = visible.getWidth() * rendered.state.progress / 1000;
-        Bitmap bitmap = Bitmap.createBitmap(visible.getWidth(), visible.getHeight(),
-            Bitmap.Config.ARGB_8888);
-        try {
-            visible.jumpDrawablesToCurrentState();
-            visible.draw(new Canvas(bitmap));
-            int y = bitmap.getHeight() / 2;
-            boolean rtl = visible.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-            if (fillWidth >= px(rendered.context, 4)) {
-                int x = rtl ? bitmap.getWidth() - 1 - fillWidth / 2 : fillWidth / 2;
-                assertChannelDelta("Fill at progress " + rendered.state.progress,
-                    expected, bitmap.getPixel(x, y), tolerance);
-            }
-            if (bitmap.getWidth() - fillWidth >= px(rendered.context, 4)) {
-                int x = rtl ? (bitmap.getWidth() - fillWidth) / 2
-                    : (fillWidth + bitmap.getWidth()) / 2;
-                assertEquals("Track must not be tinted",
-                    rendered.context.getColor(R.color.w_track), bitmap.getPixel(x, y));
-            }
-        } finally {
-            bitmap.recycle();
-        }
+    private void assertMizanCapFill(Rendered rendered, boolean night, int expected, int tolerance) {
+        ImageView backdrop = rendered.root.findViewById(BACKDROPS[rendered.profile.variant]);
+        assertNotNull("Missing Mizan backdrop", backdrop);
+        assertEquals("Mizan backdrop must be visible", View.VISIBLE, backdrop.getVisibility());
+        Drawable d = backdrop.getDrawable();
+        assertTrue("Mizan backdrop must hold a BitmapDrawable", d instanceof BitmapDrawable);
+        Bitmap bmp = ((BitmapDrawable) d).getBitmap();
+        Context expectedCtx = themed(night);
+        boolean compactRadius = rendered.profile.height > 0f && rendered.profile.height <= 76f;
+        boolean rtl = "rtl".equals(rendered.state.presentation.direction);
+        int[] capPt = WidgetMizanBackdrop.capSamplePoint(
+            expectedCtx, rendered.profile.width, rendered.profile.height,
+            compactRadius, rendered.state.progress, rtl);
+        assertChannelDelta("Cap at progress " + rendered.state.progress,
+            expected, bmp.getPixel(capPt[0], capPt[1]), tolerance);
     }
-
 
     private void auditFillContrast() {
         for (boolean night : new boolean[]{false, true}) {
             Context context = themed(night);
-            int track = context.getColor(R.color.w_track);
+            int surfaceColor = context.getColor(R.color.w_mizan_surface);
+            int floodColor = context.getColor(R.color.w_mizan_flood_calm);
             WidgetProgressColor.Palette palette = night
                 ? WidgetProgressPalette.dark(context) : WidgetProgressPalette.light(context);
-            double minimum = Double.POSITIVE_INFINITY;
-            int minimumStep = 0;
+            double minimumSurface = Double.POSITIVE_INFINITY;
+            double minimumFlood = Double.POSITIVE_INFINITY;
             for (int step = 0; step <= 11000; step++) {
                 int fill = WidgetProgressColor.sample(palette, 0L, 11000L, step);
-                double ratio = contrast(fill, track);
-                if (ratio < minimum) {
-                    minimum = ratio;
-                    minimumStep = step;
-                }
+                minimumSurface = Math.min(minimumSurface, contrast(fill, surfaceColor));
+                minimumFlood = Math.min(minimumFlood, contrast(fill, floodColor));
             }
-            audit("progress-contrast theme=" + (night ? "dark" : "light")
-                + " min=" + String.format(Locale.US, "%.2f", minimum)
-                + " at fraction=" + (minimumStep / 11000.0));
-            assertTrue("Resolved native fill/track contrast fell below 3:1: " + minimum,
-                minimum >= 3.0);
+            audit("mizan-cap-contrast theme=" + (night ? "dark" : "light")
+                + " minSurface=" + String.format(Locale.US, "%.2f", minimumSurface)
+                + " minFlood=" + String.format(Locale.US, "%.2f", minimumFlood));
+            assertTrue("Mizan cap/surface contrast fell below 3:1: " + minimumSurface,
+                minimumSurface >= 3.0);
+            assertTrue("Mizan cap/flood contrast fell below 3:1: " + minimumFlood,
+                minimumFlood >= 3.0);
         }
     }
 
@@ -1735,6 +1677,11 @@ public class WidgetPresentationInstrumentedTest {
             assertEquals(b.getCurrentTextColor(), a.getCurrentTextColor());
             assertEquals(b.getTextSize(), a.getTextSize(), .01f);
             assertEquals(style(b), style(a));
+        }
+        if (fresh instanceof ImageView && previous instanceof ImageView) {
+            assertArrayEquals("Reapply retained a stale backdrop bitmap",
+                drawablePixels(((ImageView) fresh).getDrawable()),
+                drawablePixels(((ImageView) previous).getDrawable()));
         }
         if (fresh instanceof ViewGroup) {
             ViewGroup a = (ViewGroup)previous, b = (ViewGroup)fresh;
@@ -1892,5 +1839,163 @@ public class WidgetPresentationInstrumentedTest {
     private static boolean isTransparent(int[] pixels) {
         for (int pixel : pixels) if (Color.alpha(pixel) != 0) return false;
         return true;
+    }
+
+    @Test public void mizanMeridianFloodTargetTimeAndHarmonizedTonesWorkCleanly() throws Exception {
+        Locale originalLocale = Locale.getDefault();
+        Locale originalDisplay = Locale.getDefault(Locale.Category.DISPLAY);
+        Locale originalFormat = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            openHost();
+            prepareSchedule(Calendar.JANUARY, 1);
+            instrumentation.runOnMainSync(() -> {
+                try {
+                    boolean night = "dark".equals(theme(target));
+                    for (String lang : new String[]{"en", "ar"}) {
+                        Context ctx = configured(lang, 1f);
+                        PrayerWidgetHelper.WidgetTimelineState calm = state(ctx, lang, "midday");
+                        Rendered calmRender = render(NORMAL[0], ctx, calm);
+                        try {
+                            TextView labelView = calmRender.root.findViewById(R.id.tv_strip_label);
+                            CharSequence renderedLabel = labelView.getText();
+                            int spanCount = renderedLabel instanceof Spanned
+                                ? ((Spanned) renderedLabel).getSpans(0, renderedLabel.length(), ScaleXSpan.class).length
+                                : 0;
+                            if ("en".equals(lang)) {
+                                assertTrue("LTR header widens word spaces with ScaleXSpan", spanCount >= 1);
+                            } else {
+                                assertEquals("RTL header leaves Arabic shaping untouched", 0, spanCount);
+                            }
+                            TextView targetTime = calmRender.root.findViewById(R.id.tv_strip_target_time);
+                            assertEquals("Calm 160x96 shows target clock: " + lang,
+                                View.VISIBLE, targetTime.getVisibility());
+                            assertEquals(calm.nextTime, targetTime.getText().toString());
+                            assertEquals("Unified root TalkBack description",
+                                calm.summaryText, calmRender.root.getContentDescription().toString());
+                            verifyMizanBackdropPixels(calmRender, night);
+                            verifyTextGeometry(calmRender.root, calmRender.root);
+                        } finally {
+                            surface.removeView(calmRender.host);
+                        }
+
+                        Rendered wideRender = render(new Profile(0, 264, 104), ctx, calm);
+                        try {
+                            TextView targetTime = wideRender.root.findViewById(R.id.tv_strip_target_time);
+                            assertEquals("Wide 264x104 shows target clock: " + lang,
+                                View.VISIBLE, targetTime.getVisibility());
+                            verifyMizanBackdropPixels(wideRender, night);
+                            verifyTextGeometry(wideRender.root, wideRender.root);
+                            if (capture) capture(wideRender, "wide-264x104-" + lang);
+                        } finally {
+                            surface.removeView(wideRender.host);
+                        }
+                    }
+
+                    Context enCtx = configured("en", 1f);
+                    PrayerWidgetHelper.WidgetTimelineState nightStart = state(enCtx, "en", "night-start");
+                    Rendered narrowRender = render(HOST_MINIMUMS[0], enCtx, nightStart);
+                    try {
+                        TextView targetTime = narrowRender.root.findViewById(R.id.tv_strip_target_time);
+                        assertEquals("Tight 120x88 hides target clock to protect countdown",
+                            View.GONE, targetTime.getVisibility());
+                        verifyTextGeometry(narrowRender.root, narrowRender.root);
+                        if (capture) capture(narrowRender, "narrow-night-120x88");
+                    } finally {
+                        surface.removeView(narrowRender.host);
+                    }
+
+                    PrayerWidgetHelper.WidgetTimelineState invalid = state(enCtx, "en", "invalid");
+                    Rendered recRender = render(NORMAL[0], enCtx, invalid);
+                    try {
+                        assertEquals(View.GONE, recRender.root.findViewById(R.id.tv_strip_target_time).getVisibility());
+                        assertEquals(View.GONE, recRender.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                        assertEquals(View.GONE, recRender.root.findViewById(R.id.tv_strip_countdown).getVisibility());
+                        assertEquals(invalid.label, recRender.root.getContentDescription().toString());
+                        verifyMizanBackdropPixels(recRender, night);
+                        if (capture) capture(recRender, "recovery-160x96");
+                    } finally {
+                        surface.removeView(recRender.host);
+                    }
+
+                    PrayerWidgetHelper.WidgetTimelineState approachingGold = fractionState(enCtx, 7.5 / 11.0, "en");
+                    Rendered goldRender = render(NORMAL[0], enCtx, approachingGold);
+                    try {
+                        assertEquals(PrayerWidgetHelper.HeaderTone.APPROACHING,
+                            PrayerWidgetHelper.headerTone(approachingGold));
+                        TextView label = goldRender.root.findViewById(R.id.tv_strip_label);
+                        assertEquals("Gold segment label harmonizes to gold tone",
+                            enCtx.getColor(night ? R.color.w_dark_gold_text : R.color.w_light_gold_text),
+                            label.getCurrentTextColor());
+                        assertEquals(View.GONE, goldRender.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                        verifyMizanBackdropPixels(goldRender, night);
+                        if (capture) capture(goldRender, "approaching-gold-160x96");
+                    } finally {
+                        surface.removeView(goldRender.host);
+                    }
+
+                    PrayerWidgetHelper.WidgetTimelineState approaching20m = stateAt(enCtx, day.asr - 20 * 60000L, "en");
+                    Rendered warm20mRender = render(NORMAL[0], enCtx, approaching20m);
+                    try {
+                        assertFalse(approaching20m.isWarm);
+                        assertEquals(PrayerWidgetHelper.HeaderTone.APPROACHING_WARM,
+                            PrayerWidgetHelper.headerTone(approaching20m));
+                        TextView label = warm20mRender.root.findViewById(R.id.tv_strip_label);
+                        assertEquals("20m orange segment harmonizes label without urgent dot",
+                            enCtx.getColor(night ? R.color.w_dark_warm_text : R.color.w_light_warm_text),
+                            label.getCurrentTextColor());
+                        assertEquals(View.GONE, warm20mRender.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                        verifyMizanBackdropPixels(warm20mRender, night);
+                        if (capture) capture(warm20mRender, "approaching-20m-160x96");
+                    } finally {
+                        surface.removeView(warm20mRender.host);
+                    }
+
+                    PrayerWidgetHelper.WidgetTimelineState urgent5m = stateAt(enCtx, day.asr - 5 * 60000L, "en");
+                    Rendered urgentRender = render(NORMAL[0], enCtx, urgent5m);
+                    try {
+                        assertTrue(urgent5m.isWarm);
+                        assertEquals(PrayerWidgetHelper.HeaderTone.URGENT,
+                            PrayerWidgetHelper.headerTone(urgent5m));
+                        assertEquals(View.VISIBLE, urgentRender.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                        verifyMizanBackdropPixels(urgentRender, night);
+                        if (capture) capture(urgentRender, "urgent-5m-160x96");
+                    } finally {
+                        surface.removeView(urgentRender.host);
+                    }
+
+                    long dhuhrLateNow = day.dhuhr - 10 * 60000L;
+                    PrayerTimeline dhuhrTimeline = PrayerTimeline.at(schedule, dhuhrLateNow, zone);
+                    assertNotNull("Late Dhuhr instant stays inside sunrise->dhuhr interval", dhuhrTimeline);
+                    assertEquals("dhuhr", dhuhrTimeline.nextId);
+                    PrayerWidgetHelper.WidgetTimelineState dhuhrLate = new PrayerWidgetHelper.WidgetTimelineState(
+                        enCtx, presentation("en", "midday"), dhuhrTimeline, dhuhrLateNow,
+                        schedule.localEvents(dhuhrLateNow, zone, dhuhrTimeline.day),
+                        enCtx.getResources().getConfiguration().getLocales().get(0));
+                    Rendered dhuhrLateRender = render(NORMAL[0], enCtx, dhuhrLate);
+                    try {
+                        assertFalse(dhuhrLate.isWarm);
+                        assertEquals(PrayerWidgetHelper.HeaderTone.APPROACHING_WARM,
+                            PrayerWidgetHelper.headerTone(dhuhrLate));
+                        TextView label = dhuhrLateRender.root.findViewById(R.id.tv_strip_label);
+                        assertEquals("Late Dhuhr harmonizes label without urgent dot or warm surface",
+                            enCtx.getColor(night ? R.color.w_dark_warm_text : R.color.w_light_warm_text),
+                            label.getCurrentTextColor());
+                        assertEquals(View.GONE, dhuhrLateRender.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                        verifyMizanBackdropPixels(dhuhrLateRender, night);
+                        if (capture) capture(dhuhrLateRender, "dhuhr-late-160x96");
+                    } finally {
+                        surface.removeView(dhuhrLateRender.host);
+                    }
+                } catch (Throwable error) {
+                    record("mizan-behaviors", error);
+                }
+            });
+        } finally {
+            closeHost();
+            Locale.setDefault(originalLocale);
+            Locale.setDefault(Locale.Category.DISPLAY, originalDisplay);
+            Locale.setDefault(Locale.Category.FORMAT, originalFormat);
+        }
+        assertTrue("Mizan checks failed:\n" + joinFailures(), failures.isEmpty());
     }
 }

@@ -13,6 +13,13 @@
     <color name="w_light_progress_soft_red">#B55350</color>
     <color name="w_light_warm_text">#9A4A00</color>
     <color name="w_light_warm_fill">#D97706</color>
+    <color name="w_light_warm_surface">#FFFBF5</color>
+    <color name="w_light_warm_border">#E8BC8E</color>
+    <color name="w_light_gold_text">#8A530B</color>
+    <color name="w_light_mizan_surface">#FCFDFC</color>
+    <color name="w_light_mizan_flood_calm">#E5F3EC</color>
+    <color name="w_light_mizan_flood_gold">#F6ECD4</color>
+    <color name="w_light_mizan_flood_warm">#FDE8D4</color>
     <color name="w_dark_surface">#1B211E</color>
     <color name="w_dark_border">#37423D</color>
     <color name="w_dark_text_primary">#EEF3F0</color>
@@ -26,4 +33,11 @@
     <color name="w_dark_progress_soft_red">#D98C89</color>
     <color name="w_dark_warm_text">#FFB74D</color>
     <color name="w_dark_warm_fill">#F59E0B</color>
+    <color name="w_dark_warm_surface">#211B16</color>
+    <color name="w_dark_warm_border">#6B4825</color>
+    <color name="w_dark_gold_text">#FBBF24</color>
+    <color name="w_dark_mizan_surface">#141A17</color>
+    <color name="w_dark_mizan_flood_calm">#1A342B</color>
+    <color name="w_dark_mizan_flood_gold">#2F2815</color>
+    <color name="w_dark_mizan_flood_warm">#3A2313</color>
 </resources>

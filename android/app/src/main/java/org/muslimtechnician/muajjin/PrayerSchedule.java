@@ -15,12 +15,32 @@ public final class PrayerSchedule {
     public static final class Calculation {
         public final double latitude, longitude;
         public final int method, madhab;
+        private final int[] adjustments;
         public Calculation(double latitude, double longitude, int method, int madhab) {
+            this(latitude, longitude, method, madhab, null);
+        }
+        public Calculation(double latitude, double longitude, int method, int madhab, int[] adjustments) {
             if (!Double.isFinite(latitude) || latitude < -90 || latitude > 90 ||
                 !Double.isFinite(longitude) || longitude < -180 || longitude > 180 ||
-                !(method==1||method==2||method==3||method==4||method==5||method==7||method==8||method==9||method==10||method==11||method==12||method==15) ||
+                !NativePrayerCalculator.isSupportedMethod(method) ||
                 (madhab != 0 && madhab != 1)) throw new IllegalArgumentException("Invalid calculation settings");
+            int[] cleanAdjustments = new int[6];
+            if (adjustments != null) {
+                if (adjustments.length != 6) throw new IllegalArgumentException("Invalid prayer adjustments length");
+                for (int i = 0; i < 6; i++) {
+                    if (adjustments[i] < -60 || adjustments[i] > 60) {
+                        throw new IllegalArgumentException("Prayer adjustment out of range");
+                    }
+                    cleanAdjustments[i] = adjustments[i];
+                }
+            }
             this.latitude=latitude; this.longitude=longitude; this.method=method; this.madhab=madhab;
+            this.adjustments = cleanAdjustments;
+        }
+        public int[] adjustments() { return adjustments.clone(); }
+        public boolean hasAdjustments() {
+            for (int value : adjustments) if (value != 0) return true;
+            return false;
         }
     }
     public static final class Upcoming {
@@ -66,9 +86,9 @@ public final class PrayerSchedule {
         if(config==null) throw new IllegalArgumentException("Calculation configuration required to validate outer boundaries");
         TimeZone zone=TimeZone.getTimeZone(timezone);
         Calendar prev=midnight(validFrom,zone);prev.add(Calendar.DATE,-1);
-        long expectedPreviousIsha=NativePrayerCalculator.calculate(prev,config.latitude,config.longitude,config.method,config.madhab)[5];
+        long expectedPreviousIsha=NativePrayerCalculator.calculate(prev,config.latitude,config.longitude,config.method,config.madhab,config.adjustments())[5];
         Calendar next=midnight(validUntil,zone);
-        long expectedNextFajr=NativePrayerCalculator.calculate(next,config.latitude,config.longitude,config.method,config.madhab)[0];
+        long expectedNextFajr=NativePrayerCalculator.calculate(next,config.latitude,config.longitude,config.method,config.madhab,config.adjustments())[0];
         if(entries[0].previousIsha!=expectedPreviousIsha || entries[entries.length-1].nextFajr!=expectedNextFajr) {
             throw new IllegalArgumentException("Schedule outer boundary events do not match astronomical calculations");
         }
@@ -146,13 +166,14 @@ public final class PrayerSchedule {
     public static PrayerSchedule renew(long now,TimeZone zone,Calculation config) {
         Calendar first=midnight(now,zone);first.add(Calendar.DATE,-2);
         Calendar date=(Calendar)first.clone();date.add(Calendar.DATE,-1);
-        long previousIsha=NativePrayerCalculator.calculate(date,config.latitude,config.longitude,config.method,config.madhab)[5];
+        int[] userAdj=config.adjustments();
+        long previousIsha=NativePrayerCalculator.calculate(date,config.latitude,config.longitude,config.method,config.madhab,userAdj)[5];
         date.add(Calendar.DATE,1);
-        long[] current=NativePrayerCalculator.calculate(date,config.latitude,config.longitude,config.method,config.madhab);
+        long[] current=NativePrayerCalculator.calculate(date,config.latitude,config.longitude,config.method,config.madhab,userAdj);
         Day[] days=new Day[HORIZON_DAYS];
         for(int i=0;i<HORIZON_DAYS;i++) {
             Calendar next=(Calendar)date.clone();next.add(Calendar.DATE,1);
-            long[] following=NativePrayerCalculator.calculate(next,config.latitude,config.longitude,config.method,config.madhab);
+            long[] following=NativePrayerCalculator.calculate(next,config.latitude,config.longitude,config.method,config.madhab,userAdj);
             days[i]=new Day(dateKey(date),previousIsha,current[0],current[1],current[2],current[3],current[4],current[5],following[0]);
             previousIsha=current[5];current=following;
             date=next;

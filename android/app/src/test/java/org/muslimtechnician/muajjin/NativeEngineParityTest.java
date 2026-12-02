@@ -90,7 +90,7 @@ public class NativeEngineParityTest {
             count++;
         }
         assertTrue("The full real-reference matrix must remain committed", count >= 5000);
-        assertEquals("All supported methods and both madhabs", 24, methods.size());
+        assertEquals("All supported methods and both madhabs", 42, methods.size());
         assertTrue("Timezone/DST coverage", zones.size() >= 10);
         assertTrue("Polar failures must be exercised, not replaced by fixtures of fake times", invalid >= 100);
     }
@@ -171,5 +171,20 @@ public class NativeEngineParityTest {
         NativePrayerCalculator.calculate(date, 59.9139, 10.7522, 12, 1);
         assertArrayEquals(expected, NativePrayerCalculator.calculate(date, 59.9139, 10.7522, 1, 0));
         assertArrayEquals(NativePrayerCalculator.calculate(date, 59.9139, 10.7522, 12, 1), NativePrayerCalculator.calculate(date, 59.9139, 10.7522, 15, 1));
+    }
+
+    @Test public void userPrayerAdjustmentsShiftInstantsAndValidateBounds() {
+        Calendar date = date("2026-03-20", "Asia/Jakarta");
+        long[] base = NativePrayerCalculator.calculate(date, -6.2088, 106.8456, 20, 0);
+        long[] shifted = NativePrayerCalculator.calculate(date, -6.2088, 106.8456, 20, 0, new int[] { 2, -1, 3, 0, 5, -4 });
+        assertEquals(base[0] + 2 * 60000L, shifted[0]);
+        assertEquals(base[1] - 1 * 60000L, shifted[1]);
+        assertEquals(base[2] + 3 * 60000L, shifted[2]);
+        assertEquals(base[3], shifted[3]);
+        assertEquals(base[4] + 5 * 60000L, shifted[4]);
+        assertEquals(base[5] - 4 * 60000L, shifted[5]);
+        assertThrows(IllegalArgumentException.class, () -> NativePrayerCalculator.calculate(date, -6.2088, 106.8456, 20, 0, new int[] { 0, 0, 0 }));
+        assertThrows(IllegalArgumentException.class, () -> NativePrayerCalculator.calculate(date, -6.2088, 106.8456, 20, 0, new int[] { 61, 0, 0, 0, 0, 0 }));
+        assertThrows(IllegalArgumentException.class, () -> NativePrayerCalculator.calculate(date, -6.2088, 106.8456, 20, 0, new int[] { 0, -61, 0, 0, 0, 0 }));
     }
 }

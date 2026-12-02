@@ -8,12 +8,18 @@
         <item name="android:textColor">@color/w_accent</item>
         <item name="android:textSize">@dimen/w_label_size</item>
         <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
         <item name="android:textAlignment">viewStart</item>
     </style>
-    <style name="WidgetText.LabelWarm" parent="WidgetText.Label">
-        <item name="android:fontFamily">@font/ibm_plex_sans_arabic_bold</item>
-        <item name="android:textColor">@color/w_warm_text</item>
+    <style name="WidgetText.TargetTime" parent="WidgetText">
+        <item name="android:fontFamily">@font/ibm_plex_sans_arabic_regular</item>
+        <item name="android:textColor">@color/w_text_secondary</item>
+        <item name="android:textSize">@dimen/w_target_time_size</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textDirection">ltr</item>
+        <item name="android:fontFeatureSettings">tnum</item>
     </style>
     <style name="WidgetText.Countdown" parent="WidgetText">
         <item name="android:fontFamily">@font/ibm_plex_sans_arabic_bold</item>

@@ -4,4 +4,6 @@
     <string name="title_activity_main">Muajjin</string>
     <string name="package_name">org.muslimtechnician.muajjin</string>
     <string name="custom_url_scheme">org.muslimtechnician.muajjin</string>
+    <string name="widget_strip_label">Prayer Countdown (Mizan)</string>
+    <string name="widget_strip_description">Live offline prayer countdown where the whole sanctuary card fills gently toward the next prayer.</string>
 </resources>

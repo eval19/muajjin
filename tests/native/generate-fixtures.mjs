@@ -22,11 +22,68 @@ const versions = {
 if (versions.adhan !== '4.4.3' || versions.umalqura !== '0.0.7') {
   throw new Error('Update the native port and provenance before regenerating fixtures for different engine versions.');
 }
-const factories = {
-  1: 'Karachi', 2: 'NorthAmerica', 3: 'MuslimWorldLeague', 4: 'UmmAlQura',
-  5: 'Egyptian', 7: 'Tehran', 8: 'Dubai', 9: 'Kuwait', 10: 'Qatar',
-  11: 'Singapore', 12: 'MoonsightingCommittee', 15: 'MoonsightingCommittee',
-};
+function createParameters(id) {
+  switch (Number(id)) {
+    case 1: return adhan.CalculationMethod.Karachi();
+    case 2: return adhan.CalculationMethod.NorthAmerica();
+    case 3: return adhan.CalculationMethod.MuslimWorldLeague();
+    case 4: return adhan.CalculationMethod.UmmAlQura();
+    case 5: return adhan.CalculationMethod.Egyptian();
+    case 7: return adhan.CalculationMethod.Tehran();
+    case 8: return adhan.CalculationMethod.Dubai();
+    case 9: return adhan.CalculationMethod.Kuwait();
+    case 10: return adhan.CalculationMethod.Qatar();
+    case 11: return adhan.CalculationMethod.Singapore();
+    case 12:
+    case 15: return adhan.CalculationMethod.MoonsightingCommittee();
+    case 13: return adhan.CalculationMethod.Turkey();
+    case 14: {
+      const p = adhan.CalculationMethod.Other();
+      p.fajrAngle = 16; p.ishaAngle = 15; p.methodAdjustments.dhuhr = 1;
+      return p;
+    }
+    case 17: {
+      const p = adhan.CalculationMethod.Other();
+      p.fajrAngle = 20; p.ishaAngle = 18; p.methodAdjustments.dhuhr = 1;
+      return p;
+    }
+    case 18: {
+      const p = adhan.CalculationMethod.Other();
+      p.fajrAngle = 18; p.ishaAngle = 18; p.methodAdjustments.dhuhr = 1;
+      return p;
+    }
+    case 19: {
+      const p = adhan.CalculationMethod.Other();
+      p.fajrAngle = 18; p.ishaAngle = 17; p.methodAdjustments.dhuhr = 1;
+      return p;
+    }
+    case 20: {
+      const p = adhan.CalculationMethod.Other();
+      p.fajrAngle = 20; p.ishaAngle = 18;
+      p.methodAdjustments = { ...p.methodAdjustments, fajr: 2, sunrise: -2, dhuhr: 2, asr: 2, maghrib: 2, isha: 2 };
+      return p;
+    }
+    case 21: {
+      const p = adhan.CalculationMethod.Other();
+      p.fajrAngle = 19; p.ishaAngle = 17;
+      p.methodAdjustments = { ...p.methodAdjustments, dhuhr: 5, maghrib: 5 };
+      return p;
+    }
+    case 23: {
+      const p = adhan.CalculationMethod.Other();
+      p.fajrAngle = 18; p.ishaAngle = 18;
+      p.methodAdjustments = { ...p.methodAdjustments, dhuhr: 1, maghrib: 5 };
+      return p;
+    }
+    case 24: {
+      const p = adhan.CalculationMethod.Other();
+      p.fajrAngle = 12; p.ishaAngle = 12; p.methodAdjustments.dhuhr = 1;
+      return p;
+    }
+    default: throw new Error(`Unsupported fixture method ${id}`);
+  }
+}
+const methodIds = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 24];
 const locations = [
   ['makkah', 'Asia/Riyadh', 21.3891, 39.8579],
   ['dhaka', 'Asia/Dhaka', 23.8103, 90.4125],
@@ -61,13 +118,13 @@ function prayerRows(timezone) {
   for (const [location, zone, latitude, longitude] of locations) {
     if (zone !== timezone) continue;
     for (const date of dates) {
-      for (const [method, factory] of Object.entries(factories)) {
+      for (const method of methodIds) {
         for (const madhab of [0, 1]) {
-          const parameters = adhan.CalculationMethod[factory]();
+          const parameters = createParameters(method);
           parameters.madhab = madhab === 1 ? adhan.Madhab.Hanafi : adhan.Madhab.Shafi;
           const times = new adhan.PrayerTimes(new adhan.Coordinates(latitude, longitude), localDate(date), parameters);
           const expected = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'].map(event => times[event].getTime());
-          rows.push({ kind: 'prayer', id: `${location}/${date}/${method}/${madhab}`, date, timezone, latitude, longitude, method: Number(method), madhab, expected: expected.every(Number.isFinite) ? expected : null });
+          rows.push({ kind: 'prayer', id: `${location}/${date}/${method}/${madhab}`, date, timezone, latitude, longitude, method, madhab, expected: expected.every(Number.isFinite) ? expected : null });
         }
       }
     }

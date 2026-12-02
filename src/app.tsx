@@ -84,7 +84,13 @@ const App = () => (
 
                 <Route
                   path="/upcoming-prayer-times"
-                  element={<UpcomingPrayerTimesPage />}
+                  element={
+                    <RouteGuard
+                      requireOnboardingComplete={true}
+                      redirectTo="/onboarding/welcome">
+                      <UpcomingPrayerTimesPage />
+                    </RouteGuard>
+                  }
                 />
                 <Route
                   path="/qibla"

@@ -1,5 +1,6 @@
 import { NativeGeolocation } from '@/plugins/native-geolocation';
 import type { Position, PermissionStatus } from '@/plugins/native-geolocation';
+import { searchOfflineCities } from '@/data/offline-cities';
 import { Capacitor } from '@capacitor/core';
 import { z } from 'zod';
 
@@ -8,8 +9,25 @@ export interface LocationResult {
   longitude: number;
   city: string;
   country: string;
+  countryCode?: string;
   method: 'gps' | 'ip' | 'manual';
   addressUnavailable?: boolean;
+}
+
+export interface CitySearchResult {
+  city: string;
+  country: string;
+  countryCode?: string;
+  displayName: string;
+  latitude: number;
+  longitude: number;
+  source: 'offline' | 'nominatim';
+}
+
+function normalizeCountryCode(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const code = raw.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : undefined;
 }
 
 const coordinatesSchema = z.object({
@@ -20,6 +38,7 @@ const addressSchema = z.object({
   city: z.string().max(256).optional(), town: z.string().max(256).optional(),
   village: z.string().max(256).optional(), suburb: z.string().max(256).optional(),
   county: z.string().max(256).optional(), country: z.string().max(256).optional(),
+  country_code: z.string().max(8).optional(),
 });
 
 function checkCancellation(signal: AbortSignal): void {
@@ -114,7 +133,16 @@ async function getLocationByGPS(signal: AbortSignal, deadlineExpired: () => bool
     ));
     const { address } = data;
     const city = address.city || address.town || address.village || address.suburb || address.county || 'Unknown';
-    return { latitude: coordinates.latitude, longitude: coordinates.longitude, city, country: address.country || 'Unknown', method: 'gps', addressUnavailable: city === 'Unknown' || !address.country };
+    const countryCode = normalizeCountryCode(address.country_code);
+    return {
+      latitude: coordinates.latitude,
+      longitude: coordinates.longitude,
+      city,
+      country: address.country || 'Unknown',
+      ...(countryCode ? { countryCode } : {}),
+      method: 'gps',
+      addressUnavailable: city === 'Unknown' || !address.country,
+    };
   } catch {
     if (!deadlineExpired()) checkCancellation(signal);
     return { latitude: coordinates.latitude, longitude: coordinates.longitude, city: 'Unknown', country: 'Unknown', method: 'gps', addressUnavailable: true };
@@ -135,17 +163,101 @@ async function getLocationByIP(signal: AbortSignal): Promise<LocationResult> {
         lat: z.number().optional(), lon: z.number().optional(),
         latitude: z.number().optional(), longitude: z.number().optional(),
         city: z.string().max(256).optional(), country: z.string().max(256).optional(),
+        countryCode: z.string().max(8).optional(), country_code: z.string().max(8).optional(),
       }).parse(await fetchLocationJson(url, signal));
       if (index === 0 ? data.status !== 'success' : data.success !== true) continue;
       const coordinates = coordinatesSchema.parse(index === 0
         ? { latitude: data.lat, longitude: data.lon }
         : { latitude: data.latitude, longitude: data.longitude });
-      return { latitude: coordinates.latitude, longitude: coordinates.longitude, city: data.city || 'Unknown', country: data.country || 'Unknown', method: 'ip', addressUnavailable: !data.city || !data.country };
+      const countryCode = normalizeCountryCode(index === 0 ? data.countryCode : data.country_code);
+      return {
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude,
+        city: data.city || 'Unknown',
+        country: data.country || 'Unknown',
+        ...(countryCode ? { countryCode } : {}),
+        method: 'ip',
+        addressUnavailable: !data.city || !data.country,
+      };
     } catch {
       checkCancellation(signal);
     }
   }
   throw new Error('errors.locationNetworkFailed');
+}
+
+const nominatimSearchItemSchema = z.object({
+  lat: z.string(),
+  lon: z.string(),
+  display_name: z.string().max(512).optional(),
+  name: z.string().max(256).optional(),
+  address: addressSchema.optional(),
+});
+
+/**
+ * Searches matching cities via OpenStreetMap Nominatim when online, merging
+ * and falling back cleanly to the built-in offline city index when offline.
+ */
+export async function searchCities(query: string, signal?: AbortSignal): Promise<CitySearchResult[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+  const offlineMatches: CitySearchResult[] = searchOfflineCities(trimmed, 6).map((item) => ({
+    city: item.city,
+    country: item.country,
+    countryCode: item.countryCode,
+    displayName: `${item.city}, ${item.country}`,
+    latitude: item.latitude,
+    longitude: item.longitude,
+    source: 'offline',
+  }));
+
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal?.aborted) throw new Error('errors.locationCancelled');
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const raw = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&accept-language=en&q=${encodeURIComponent(trimmed)}`,
+      { signal: controller.signal },
+    );
+    if (!raw.ok) return offlineMatches;
+    const items = z.array(nominatimSearchItemSchema).parse(await raw.json());
+    const onlineMatches: CitySearchResult[] = [];
+    for (const item of items) {
+      const latitude = Number(item.lat);
+      const longitude = Number(item.lon);
+      if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) continue;
+      const addr = item.address;
+      const city = addr?.city || addr?.town || addr?.village || addr?.suburb || addr?.county || item.name || item.display_name?.split(',')[0]?.trim();
+      if (!city) continue;
+      const country = addr?.country || '';
+      const countryCode = normalizeCountryCode(addr?.country_code);
+      onlineMatches.push({
+        city,
+        country,
+        ...(countryCode ? { countryCode } : {}),
+        displayName: country ? `${city}, ${country}` : item.display_name || city,
+        latitude: Number(latitude.toFixed(4)),
+        longitude: Number(longitude.toFixed(4)),
+        source: 'nominatim',
+      });
+    }
+    if (onlineMatches.length === 0) return offlineMatches;
+    const seen = new Set(onlineMatches.map((m) => `${m.city.toLowerCase()}|${m.countryCode ?? m.country.toLowerCase()}`));
+    const merged = [...onlineMatches];
+    for (const offline of offlineMatches) {
+      const key = `${offline.city.toLowerCase()}|${offline.countryCode ?? offline.country.toLowerCase()}`;
+      if (!seen.has(key)) merged.push(offline);
+    }
+    return merged.slice(0, 8);
+  } catch {
+    if (signal?.aborted) throw new Error('errors.locationCancelled');
+    return offlineMatches;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 /** A user-requested, one-shot acquisition. Abort stops GPS and in-flight fetches. */

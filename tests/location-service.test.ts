@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import type { Mock } from 'bun:test';
-import { detectLocation } from '../src/services/location-service';
+import { detectLocation, searchCities } from '../src/services/location-service';
 
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
 let fetchSpy: Mock<typeof fetch> | undefined;
@@ -77,4 +77,41 @@ test('gps acquisition uses bounded 10s timeout and 30s fresh cache window', asyn
   expect(result.method).toBe('gps');
   expect(capturedOptions).toEqual({ enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
   expect(stopped).toEqual([44]);
+});
+
+test('preserves ISO countryCode from IP lookup fallback', async () => {
+  installGps((_success, failure) => {
+    failure?.({ code: 3, message: 'Timeout', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
+    return 45;
+  });
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    if (String(url).includes('ip-api.com')) {
+      return new Response(
+        JSON.stringify({ status: 'success', country: 'Sudan', countryCode: 'SD', city: 'Khartoum', lat: 15.5007, lon: 32.5599 }),
+        { status: 200 },
+      );
+    }
+    throw new TypeError('Unused');
+  });
+  expect(await detectLocation()).toEqual({
+    latitude: 15.5007,
+    longitude: 32.5599,
+    city: 'Khartoum',
+    country: 'Sudan',
+    countryCode: 'SD',
+    method: 'ip',
+    addressUnavailable: false,
+  });
+});
+
+test('searchCities falls back cleanly to offline city index in English and Arabic', async () => {
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    throw new TypeError('Offline');
+  });
+  const khartoum = await searchCities('Khartoum');
+  expect(khartoum[0]?.countryCode).toBe('SD');
+  const khartoumArabic = await searchCities('الخرطوم');
+  expect(khartoumArabic[0]?.city).toBe('Khartoum');
+  const jakarta = await searchCities('Jakarta');
+  expect(jakarta[0]?.countryCode).toBe('ID');
 });

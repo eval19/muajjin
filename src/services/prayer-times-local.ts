@@ -4,7 +4,8 @@ import {
   CalculationMethod,
   Madhab as AdhanMadhab,
 } from 'adhan';
-import type { UserSettings } from '@/types';
+import type CalculationParameters from 'adhan/lib/esm/CalculationParameters';
+import type { PrayerAdjustments, UserSettings } from '@/types';
 
 export interface LocalPrayerTimes {
   Fajr: string;
@@ -25,7 +26,23 @@ export interface PrayerInstants {
   isha: Date;
 }
 
-const METHOD_FACTORIES = {
+export const SUPPORTED_METHOD_IDS = [
+  1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 24,
+] as const;
+
+function customAngleMethod(
+  fajrAngle: number,
+  ishaAngle: number,
+  methodAdjustments: Partial<PrayerAdjustments> = { dhuhr: 1 },
+): CalculationParameters {
+  const params = CalculationMethod.Other();
+  params.fajrAngle = fajrAngle;
+  params.ishaAngle = ishaAngle;
+  params.methodAdjustments = { ...params.methodAdjustments, ...methodAdjustments };
+  return params;
+}
+
+const METHOD_FACTORIES: Record<number, () => CalculationParameters> = {
   1: CalculationMethod.Karachi,
   2: CalculationMethod.NorthAmerica,
   3: CalculationMethod.MuslimWorldLeague,
@@ -37,8 +54,34 @@ const METHOD_FACTORIES = {
   10: CalculationMethod.Qatar,
   11: CalculationMethod.Singapore,
   12: CalculationMethod.MoonsightingCommittee,
+  13: CalculationMethod.Turkey,
+  14: () => customAngleMethod(16, 15),
   15: CalculationMethod.MoonsightingCommittee,
+  17: () => customAngleMethod(20, 18),
+  18: () => customAngleMethod(18, 18),
+  19: () => customAngleMethod(18, 17),
+  20: () =>
+    customAngleMethod(20, 18, {
+      fajr: 2,
+      sunrise: -2,
+      dhuhr: 2,
+      asr: 2,
+      maghrib: 2,
+      isha: 2,
+    }),
+  21: () => customAngleMethod(19, 17, { dhuhr: 5, maghrib: 5 }),
+  23: () => customAngleMethod(18, 18, { dhuhr: 1, maghrib: 5 }),
+  24: () => customAngleMethod(12, 12),
 };
+
+const ADJUSTMENT_KEYS: readonly (keyof PrayerAdjustments)[] = [
+  'fajr',
+  'sunrise',
+  'dhuhr',
+  'asr',
+  'maghrib',
+  'isha',
+];
 
 /**
  * The supplied date selects a local Gregorian calendar day. Adhan returns
@@ -60,13 +103,22 @@ export function calculatePrayerInstants(
   ) {
     throw new RangeError('Invalid prayer calculation coordinates');
   }
-  const factory = METHOD_FACTORIES[settings.method as keyof typeof METHOD_FACTORIES];
+  const factory = METHOD_FACTORIES[settings.method];
   if (!factory) throw new RangeError('Unsupported prayer calculation method');
   if (settings.madhab !== 0 && settings.madhab !== 1) {
     throw new RangeError('Unsupported prayer calculation madhab');
   }
   const parameters = factory();
   parameters.madhab = settings.madhab === 1 ? AdhanMadhab.Hanafi : AdhanMadhab.Shafi;
+  if (settings.prayerAdjustments) {
+    for (const key of ADJUSTMENT_KEYS) {
+      const offset = settings.prayerAdjustments[key];
+      if (!Number.isInteger(offset) || offset < -60 || offset > 60) {
+        throw new RangeError(`Invalid prayer adjustment for ${key}`);
+      }
+      parameters.adjustments[key] = offset;
+    }
+  }
   const times = new PrayerTimes(new Coordinates(latitude, longitude), date, parameters);
   const instants: PrayerInstants = {
     fajr: times.fajr,
@@ -121,9 +173,8 @@ export function formatPrayerClock(date: Date): string {
 }
 
 /**
- * Calculation methods supported by adhan library
- * Sorted alphabetically A-Z
- * Maps to the IDs used in the app
+ * Calculation methods supported by adhan library and national standards
+ * Maps to the IDs used in the app (never colliding with existing IDs)
  */
 export const CALCULATION_METHODS = [
   { id: 1, name: 'University of Islamic Sciences, Karachi' },
@@ -135,8 +186,17 @@ export const CALCULATION_METHODS = [
   { id: 8, name: 'Dubai' },
   { id: 9, name: 'Kuwait' },
   { id: 10, name: 'Qatar' },
-  { id: 11, name: 'Majlis Ugama Islam Singapore, Singapore' },
+  { id: 11, name: 'Majlis Ugama Islam Singapura, Singapore' },
   { id: 12, name: 'Moonsighting Committee Worldwide' },
+  { id: 13, name: 'Diyanet, Turkey' },
+  { id: 14, name: 'Spiritual Administration of Muslims of Russia' },
+  { id: 17, name: 'Malaysia (JAKIM)' },
+  { id: 18, name: 'Ministry of Religious Affairs, Tunisia' },
+  { id: 19, name: 'Ministry of Religious Affairs, Algeria' },
+  { id: 20, name: 'Indonesia (KEMENAG)' },
+  { id: 21, name: 'Morocco (Ministry of Habous)' },
+  { id: 23, name: 'Jordan (Ministry of Awqaf)' },
+  { id: 24, name: 'France (UOIF)' },
 ];
 
 // Map calculation method IDs to translation keys
@@ -152,12 +212,22 @@ export const CALCULATION_METHOD_KEYS: Record<number, string> = {
   10: 'calculationMethods.qatar',
   11: 'calculationMethods.singapore',
   12: 'calculationMethods.moonsightingCommittee',
+  13: 'calculationMethods.turkey',
+  14: 'calculationMethods.russia',
+  15: 'calculationMethods.moonsightingCommittee',
+  17: 'calculationMethods.jakim',
+  18: 'calculationMethods.tunisia',
+  19: 'calculationMethods.algeria',
+  20: 'calculationMethods.kemenag',
+  21: 'calculationMethods.morocco',
+  23: 'calculationMethods.jordan',
+  24: 'calculationMethods.france',
 };
 
 /**
  * Madhabs (schools of jurisprudence)
  */
 export const MADHABS = [
-  { id: 0, name: "Shafi'i, Maliki, Hanbali" },
+  { id: 0, name: "Standard (Shafi'i, Maliki, Hanbali)" },
   { id: 1, name: 'Hanafi' },
 ];

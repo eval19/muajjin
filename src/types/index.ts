@@ -9,9 +9,19 @@ export interface PrayerTime {
   jamaahTimestamp?: number;
 }
 
+export interface PrayerAdjustments {
+  fajr: number;
+  sunrise: number;
+  dhuhr: number;
+  asr: number;
+  maghrib: number;
+  isha: number;
+}
+
 export interface UserSettings {
   method: number;
   madhab: number | null; // null: onboarding has not selected a calculation rule.
+  autoMethod: boolean;
   jamaahTimes: {
     Fajr?: string; // Stored as string "HH:MM" for user input
     Dhuhr?: string;
@@ -19,6 +29,7 @@ export interface UserSettings {
     Maghrib?: string;
     Isha?: string;
   };
+  prayerAdjustments: PrayerAdjustments;
   suhoorAdjustment: number;
   iftarAdjustment: number;
   hijriAdjustment: number;
@@ -27,6 +38,7 @@ export interface UserSettings {
   longitude?: number | null;
   city?: string;
   country?: string;
+  countryCode?: string;
   manualLocation: boolean;
   timeFormat: 'system' | '12h' | '24h';
   // Exactly two widget type scales: false = Normal, true = Larger.

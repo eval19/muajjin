@@ -13,7 +13,7 @@ Muajjin is a privacy-focused Islamic Salat times application. We respect your pr
 - **Purpose:** To calculate accurate Salat times based on your geographical location
 - **Usage:** Coordinates support local prayer/fasting calculations, Qibla and native schedule renewal.
 - **Storage:** Saved coordinates and location labels are kept in local app/browser storage.
-- **Network exception:** When automatic GPS detection requests a city/country name, coordinates are sent to OpenStreetMap Nominatim. IP fallback providers receive your IP address. Manual entry does not require these services; see section 3.2.
+- **Network exception:** When automatic GPS detection requests a city/country name or when you search for a city by name, coordinates or the search query are sent to OpenStreetMap Nominatim (falling back to the built-in offline city list when offline). IP fallback providers receive your IP address. Manual coordinate entry does not require these services; see section 3.2.
 
 ### 2.2 Permissions Requested
 
@@ -47,9 +47,9 @@ Muajjin is a privacy-focused Islamic Salat times application. We respect your pr
 
 **OpenStreetMap Nominatim API:**
 
-- Used to reverse geocode coordinates into city/country names
-- Receives the requested coordinates plus ordinary request information such as IP address and user-agent, not your Qaza history, saved settings or custom imports.
-- Coordinates are personal data. Address lookup is optional for local calculations; failure retains valid coordinates without inventing a city/country.
+- Used to reverse geocode coordinates into city/country names and for optional user-initiated city search
+- Receives the requested coordinates or search query plus ordinary request information such as IP address and user-agent, not your Qaza history, saved settings or custom imports.
+- Coordinates and search queries may constitute personal data. Address lookup and city search are optional for local calculations; failure retains valid coordinates or uses the bundled offline city list without inventing a city/country.
 
 ## 4. Data Sharing & Selling
 

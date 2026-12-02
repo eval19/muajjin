@@ -5,6 +5,7 @@ import { validateTranslation, normalizeStoredTranslations } from '../src/utils/t
 import { validateWoff2, decodeLegacyFont, LatestFontRequest, saveFontRecord } from '../src/utils/font-storage';
 import type { FontRecord } from '../src/utils/font-storage';
 import arTemplate from '../src/i18n/template-ar.json';
+import bnTemplate from '../src/i18n/template-bn.json';
 import enTemplate from '../src/i18n/template-en.json';
 import { calculatePrayerInstants } from '../src/services/prayer-times-local';
 
@@ -124,6 +125,26 @@ describe('settings loading boundary', () => {
     expect(normalizeAppSettings({ ...adjustmentSettings, [field]: value }))
       .toEqual({ ...adjustmentSettings, [field]: expected });
   });
+
+  test('normalizes new methods, autoMethod, countryCode, and prayerAdjustments safely', () => {
+    const normalized = normalizeAppSettings({
+      method: 20,
+      autoMethod: true,
+      countryCode: 'sd',
+      prayerAdjustments: { fajr: 2, sunrise: -2, dhuhr: 99, asr: 'bad', maghrib: 5, isha: -60 },
+    });
+    expect(normalized.method).toBe(20);
+    expect(normalized.autoMethod).toBe(true);
+    expect(normalized.countryCode).toBe('SD');
+    expect(normalized.prayerAdjustments).toEqual({
+      fajr: 2,
+      sunrise: -2,
+      dhuhr: 0,
+      asr: 0,
+      maghrib: 5,
+      isha: -60,
+    });
+  });
 });
 
 describe('durable shared persistence transitions', () => {
@@ -218,6 +239,12 @@ describe('translation boundary', () => {
   });
   test('prototype-bearing properties are rejected', () => {
     expect(() => validateTranslation(JSON.parse('{"meta":{"languageName":"Test","languageCode":"xx","direction":"rtl","version":"1"},"translations":{"__proto__":{"fajr":"bad"}}}'))).toThrow();
+  });
+
+  test('all built-in translations pass schema and placeholder validation', () => {
+    expect(validateTranslation(enTemplate).meta.languageCode).toBe('en');
+    expect(validateTranslation(arTemplate).meta.languageCode).toBe('ar');
+    expect(validateTranslation(bnTemplate).meta.languageCode).toBe('bn');
   });
 });
 

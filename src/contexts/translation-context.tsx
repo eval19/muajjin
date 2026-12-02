@@ -27,6 +27,23 @@ const BUILTIN_TRANSLATIONS: Record<string, StoredTranslation> = {
   bn: { ...(bnTemplate as unknown as TranslationFile), id: 'bn', importedAt: new Date(0).toISOString() },
   ar: { ...(arTemplate as unknown as TranslationFile), id: 'ar', importedAt: new Date(0).toISOString() },
 };
+
+function detectPreferredBuiltinLanguage(): 'ar' | 'bn' | null {
+  if (typeof navigator === 'undefined') return null;
+  const candidates =
+    Array.isArray(navigator.languages) && navigator.languages.length > 0
+      ? navigator.languages
+      : navigator.language
+        ? [navigator.language]
+        : [];
+  for (const locale of candidates) {
+    const primary = locale.toLowerCase().replace(/_/g, '-').split('-')[0];
+    if (primary === 'ar') return 'ar';
+    if (primary === 'bn') return 'bn';
+    if (primary === 'en') return null;
+  }
+  return null;
+}
 interface TranslationContextType {
   t: (key: string, params?: Record<string, string | number>) => string;
   getSalatName: (salat: string) => string;
@@ -191,7 +208,15 @@ export function TranslationProvider({ children }: { children: ReactNode }) {
         const raw = localStorage.getItem(TRANSLATION_STORAGE_KEY);
         const translations = normalizeStoredTranslations(raw);
         const requested = localStorage.getItem(ACTIVE_TRANSLATION_KEY);
-        const activeTranslationId = requested && (translations[requested] || Object.prototype.hasOwnProperty.call(BUILTIN_TRANSLATIONS, requested)) ? requested : null;
+        let activeTranslationId: string | null = null;
+        if (requested === null) {
+          const isBrandNewInstall =
+            localStorage.getItem('muajjin-settings') === null &&
+            localStorage.getItem('muajjin-onboarding-completed') === null;
+          activeTranslationId = isBrandNewInstall ? detectPreferredBuiltinLanguage() : null;
+        } else if (requested !== 'en' && (translations[requested] || Object.prototype.hasOwnProperty.call(BUILTIN_TRANSLATIONS, requested))) {
+          activeTranslationId = requested;
+        }
         publish({ translations, activeTranslationId });
       } catch (error) { report(error); }
     };
@@ -251,12 +276,13 @@ export function TranslationProvider({ children }: { children: ReactNode }) {
   useEffect(() => { setTranslationFunction(t); }, [t]);
 
   const setActiveTranslation = useCallback((id: string | null): boolean => {
+    const normalizedId = id === 'en' ? null : id;
     const previous = stateRef.current;
-    if (id && !previous.translations[id] && !Object.prototype.hasOwnProperty.call(BUILTIN_TRANSLATIONS, id)) { report(new Error('Unknown translation selection')); return false; }
+    if (normalizedId && !previous.translations[normalizedId] && !Object.prototype.hasOwnProperty.call(BUILTIN_TRANSLATIONS, normalizedId)) { report(new Error('Unknown translation selection')); return false; }
     try {
-      commitStorageChanges(localStorage, { [ACTIVE_TRANSLATION_KEY]: id });
+      commitStorageChanges(localStorage, { [ACTIVE_TRANSLATION_KEY]: normalizedId ?? 'en' });
       requests.current.begin();
-      publish({ ...previous, activeTranslationId: id });
+      publish({ ...previous, activeTranslationId: normalizedId });
       try { void loadSavedFont(localStorage.getItem(CUSTOM_FONT_KEY)); } catch (error) { report(error); }
       return true;
     } catch (error) { report(error); return false; }

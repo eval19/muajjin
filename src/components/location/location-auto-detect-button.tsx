@@ -6,7 +6,7 @@ import { Fragment } from 'react';
 interface LocationAutoDetectButtonProps {
   isDetecting: boolean;
   onClick: () => void;
-  variant?: 'outline' | 'secondary';
+  variant?: 'default' | 'outline' | 'secondary';
 }
 
 export function LocationAutoDetectButton({

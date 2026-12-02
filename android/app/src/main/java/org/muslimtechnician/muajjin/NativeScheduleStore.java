@@ -27,10 +27,31 @@ public final class NativeScheduleStore {
     }
     public static PrayerSchedule.Calculation calculation(JSONObject json) throws JSONException {
         if(!"adhan-4.4.3".equals(NativePresentation.text(json,"engine",32))||!"device".equals(NativePresentation.text(json,"timezonePolicy",32))) throw new IllegalArgumentException("Unsupported calculation engine/timezone policy");
-        return new PrayerSchedule.Calculation(number(json,"latitude"),number(json,"longitude"),integer(json,"method"),integer(json,"madhab"));
+        int[] adjustments = null;
+        if (json.has("adjustments") && !json.isNull("adjustments")) {
+            JSONArray array = json.getJSONArray("adjustments");
+            if (array.length() != 6) throw new IllegalArgumentException("Adjustments must have 6 entries");
+            adjustments = new int[6];
+            for (int i = 0; i < 6; i++) {
+                Object raw = array.get(i);
+                if (!(raw instanceof Number)) throw new IllegalArgumentException("Expected integer adjustment");
+                double d = ((Number) raw).doubleValue();
+                if (!Double.isFinite(d) || d != Math.rint(d) || d < -60 || d > 60) {
+                    throw new IllegalArgumentException("Adjustment out of range");
+                }
+                adjustments[i] = (int) d;
+            }
+        }
+        return new PrayerSchedule.Calculation(number(json,"latitude"),number(json,"longitude"),integer(json,"method"),integer(json,"madhab"),adjustments);
     }
     public static JSONObject calculationJson(PrayerSchedule.Calculation config) throws JSONException {
-        JSONObject json=new JSONObject();json.put("engine","adhan-4.4.3");json.put("timezonePolicy","device");json.put("latitude",config.latitude);json.put("longitude",config.longitude);json.put("method",config.method);json.put("madhab",config.madhab);return json;
+        JSONObject json=new JSONObject();json.put("engine","adhan-4.4.3");json.put("timezonePolicy","device");json.put("latitude",config.latitude);json.put("longitude",config.longitude);json.put("method",config.method);json.put("madhab",config.madhab);
+        if (config.hasAdjustments()) {
+            JSONArray array = new JSONArray();
+            for (int offset : config.adjustments()) array.put(offset);
+            json.put("adjustments", array);
+        }
+        return json;
     }
     public static PrayerSchedule schedule(JSONObject json) throws JSONException {
         if(integer(json,"schema")!=2) throw new IllegalArgumentException("Unsupported schedule schema");

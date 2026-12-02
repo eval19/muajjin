@@ -607,7 +607,7 @@ describe('native schedule delivery', () => {
     expect(committed).toEqual([]);
   });
 
-  test.each([1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 15].flatMap(
+  test.each([1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 24].flatMap(
     (method) => [0, 1].map((madhab) => [method, madhab] as const),
   ))('reuses method %i / madhab %i at zero coordinates', async (method, madhab) => {
     const request = { ...settings, method, madhab, latitude: 0, longitude: 0 };
@@ -749,4 +749,28 @@ describe('native schedule delivery', () => {
       expect(presented).toEqual([presentation]);
     },
   );
+
+  test('non-zero prayerAdjustments serialize in calculation and trigger regeneration on change', async () => {
+    const baseRequest: UserSettings = {
+      ...settings,
+      prayerAdjustments: { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
+    };
+    const adjustedRequest: UserSettings = {
+      ...settings,
+      prayerAdjustments: { fajr: 2, sunrise: 0, dhuhr: -1, asr: 0, maghrib: 3, isha: 0 },
+    };
+    const committed: PrayerSchedulePayload[] = [];
+    const sync = createWidgetSync({
+      updateSchedule: async (payload) => { committed.push(payload); return { success: true }; },
+      updatePresentation: async () => ({ success: true }),
+    }, () => true, now);
+    await sync({ settings: baseRequest, presentation });
+    expect(committed[0].calculation.adjustments).toBeUndefined();
+    await sync({ settings: adjustedRequest, presentation });
+    expect(committed).toHaveLength(2);
+    expect(committed[1].calculation.adjustments).toEqual([2, 0, -1, 0, 3, 0]);
+    const day = committed[1].schedule.days.find((entry) => entry.date === '2026-10-13')!;
+    const expected = derivePrayerDay(now(), adjustedRequest).prayers.find((prayer) => prayer.id === 'fajr')!;
+    expect(day.fajr).toBe(expected.startTimestamp!);
+  });
 });

@@ -13,11 +13,17 @@
         <item name="android:textColor">@color/w_accent</item>
         <item name="android:textSize">@dimen/w_label_size</item>
         <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
         <item name="android:textAlignment">viewStart</item>
     </style>
-    <style name="WidgetText.LabelWarm" parent="WidgetText.Label">
-        <item name="android:textColor">@color/w_warm_text</item>
+    <style name="WidgetText.TargetTime" parent="WidgetText">
+        <item name="android:textColor">@color/w_text_secondary</item>
+        <item name="android:textSize">@dimen/w_target_time_size</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textDirection">ltr</item>
+        <item name="android:fontFeatureSettings">tnum</item>
     </style>
     <style name="WidgetText.Countdown" parent="WidgetText">
         <item name="android:textColor">@color/w_text_primary</item>
@@ -35,16 +41,5 @@
         <item name="android:orientation">vertical</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:padding">@dimen/w_card_inset</item>
-    </style>
-    <style name="WidgetProgress" parent="@android:style/Widget.ProgressBar.Horizontal">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">@dimen/w_progress_height</item>
-        <item name="android:minHeight">0dp</item>
-        <item name="android:maxHeight">@dimen/w_progress_height</item>
-        <item name="android:max">1000</item>
-        <item name="android:indeterminate">false</item>
-        <item name="android:progressTint">@null</item>
-        <item name="android:progressBackgroundTint">@null</item>
-        <item name="android:progressDrawable">@drawable/widget_progress_bar</item>
     </style>
 </resources>

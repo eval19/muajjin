@@ -1,42 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_strip_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:layoutDirection="inherit"
-    android:textDirection="inherit"
     android:clipToOutline="true"
-    style="@style/WidgetCard"
-    android:paddingStart="@dimen/w_compact_inset_horizontal"
-    android:paddingEnd="@dimen/w_compact_inset_horizontal"
-    android:paddingTop="@dimen/w_compact_inset_vertical"
-    android:paddingBottom="@dimen/w_compact_inset_vertical">
+    android:layoutDirection="inherit"
+    android:textDirection="inherit">
+
+    <ImageView
+        android:id="@+id/iv_mizan_backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_card_bg" />
+
     <LinearLayout
         android:id="@+id/widget_primary_group"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
+        android:gravity="start|center_vertical"
         android:orientation="vertical"
-        android:gravity="start">
-        <TextView
-            android:id="@+id/tv_strip_label"
-            style="@style/WidgetText.Label"
+        android:paddingStart="@dimen/w_compact_inset_horizontal"
+        android:paddingTop="@dimen/w_compact_inset_vertical"
+        android:paddingEnd="@dimen/w_compact_inset_horizontal"
+        android:paddingBottom="@dimen/w_compact_inset_vertical">
+
+        <LinearLayout
+            android:id="@+id/widget_header_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="start" />
-        <TextView
-            android:id="@+id/tv_strip_label_warm"
-            style="@style/WidgetText.LabelWarm"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="start"
-            android:visibility="gone" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/iv_strip_dot"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="5dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_dot_warm"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tv_strip_label"
+                style="@style/WidgetText.Label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/tv_strip_target_time"
+                style="@style/WidgetText.TargetTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <Chronometer
             android:id="@+id/tv_strip_countdown"
             style="@style/WidgetText.CountdownSmall"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingTop="2dp" />
+            android:paddingTop="@dimen/w_gap_label" />
     </LinearLayout>
-    <include layout="@layout/widget_progress" />
-</LinearLayout>
+</FrameLayout>

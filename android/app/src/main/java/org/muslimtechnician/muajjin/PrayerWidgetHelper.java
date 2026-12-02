@@ -7,6 +7,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -17,11 +19,11 @@ import android.util.SizeF;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
-import java.util.Calendar;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
 
 public final class PrayerWidgetHelper {
@@ -30,11 +32,33 @@ public final class PrayerWidgetHelper {
     static final long TRANSITION_DELIVERY_LEEWAY_MS = 50L;
     static final Class<?>[] PROVIDERS = {PrayerWidgetStripProvider.class};
     private static final int[] ROOTS = {R.id.widget_strip_root};
+    private static final int[] PRIMARY_GROUPS = {R.id.widget_primary_group};
+    private static final int[] BACKDROPS = {R.id.iv_mizan_backdrop};
     private static final int[] LABELS = {R.id.tv_strip_label};
-    private static final int[] WARM_LABELS = {R.id.tv_strip_label_warm};
+    private static final int[] DOTS = {R.id.iv_strip_dot};
+    private static final int[] TARGET_TIMES = {R.id.tv_strip_target_time};
     private static final int[] COUNTDOWNS = {R.id.tv_strip_countdown};
-    private static final int[] PROGRESS = {R.id.pb_widget_progress_green, R.id.pb_widget_progress_gold,
-        R.id.pb_widget_progress_amber, R.id.pb_widget_progress_soft_red};
+
+    enum HeaderTone {
+        CALM,
+        APPROACHING,
+        APPROACHING_WARM,
+        URGENT,
+        RECOVERY
+    }
+
+    static HeaderTone headerTone(WidgetTimelineState state) {
+        if (!state.valid) return HeaderTone.RECOVERY;
+        if (state.isWarm) return HeaderTone.URGENT;
+        if (state.progress >= 818 || state.progressStage == WidgetProgress.AMBER
+                || state.progressStage == WidgetProgress.SOFT_RED) {
+            return HeaderTone.APPROACHING_WARM;
+        }
+        if (state.progress >= 636 || state.progressStage == WidgetProgress.GOLD) {
+            return HeaderTone.APPROACHING;
+        }
+        return HeaderTone.CALM;
+    }
 
     /** Immutable, fully formatted once per dispatch; no renderer reads/parses preferences. */
     public static final class WidgetTimelineState {
@@ -43,9 +67,6 @@ public final class PrayerWidgetHelper {
         public final int progress;
         public final String label,nextName,nextTime,footerText,contextLine2,summaryText,lockTime,activePrayerId,nextPrayerId,hijriText,currentStartTime;
         public final long fajrTs,sunriseTs,dhuhrTs,asrTs,maghribTs,ishaTs;
-        public final String fajrStr,sunriseStr,dhuhrStr,asrStr,maghribStr,ishaStr;
-        public final String[] forecastIds,forecastTimes;
-        public final long[] forecastTimestamps;
         public final NativePresentation presentation;
         final PrayerTimeline timeline;
         final Locale numericLocale;
@@ -87,9 +108,6 @@ public final class PrayerWidgetHelper {
             currentStartTime=valid&&!activePrayerId.isEmpty()?formatWidgetClock(clock,startTimestamp):"";
             fajrTs=valid?localEvents[0]:0;sunriseTs=valid?localEvents[1]:0;dhuhrTs=valid?localEvents[2]:0;
             asrTs=valid?localEvents[3]:0;maghribTs=valid?localEvents[4]:0;ishaTs=valid?localEvents[5]:0;
-            fajrStr=formatWidgetClock(clock,fajrTs);sunriseStr=formatWidgetClock(clock,sunriseTs);
-            dhuhrStr=formatWidgetClock(clock,dhuhrTs);asrStr=formatWidgetClock(clock,asrTs);
-            maghribStr=formatWidgetClock(clock,maghribTs);ishaStr=formatWidgetClock(clock,ishaTs);
             String hijri="";
             try {
                 Calendar date=Calendar.getInstance(TimeZone.getDefault());date.setTimeInMillis(now);
@@ -101,44 +119,6 @@ public final class PrayerWidgetHelper {
                     sunsetToday&&presentation.hijriDateChangeAtMaghrib,now,maghribTs),numericLocale);
             } catch(IllegalArgumentException error) { Log.w("MuajjinWidget","Hijri date outside supported range",error); }
             hijriText=hijri;
-            forecastIds=new String[4];
-            forecastTimestamps=new long[4];
-            forecastTimes=new String[4];
-            if(valid) {
-                if(upcoming!=null && upcoming.ids.length==4 && upcoming.timestamps[0]>0) {
-                    for(int i=0;i<4;i++) {
-                        forecastIds[i]=upcoming.ids[i];
-                        forecastTimestamps[i]=upcoming.timestamps[i];
-                        forecastTimes[i]=formatWidgetClock(clock,upcoming.timestamps[i]);
-                    }
-                } else {
-                    String[] order={"fajr","sunrise","dhuhr","asr","maghrib","isha"};
-                    long[] dayTimes={timeline.day.fajr,timeline.day.sunrise,timeline.day.dhuhr,
-                        timeline.day.asr,timeline.day.maghrib,timeline.day.isha};
-                    int count=0;
-                    for(int i=0;i<dayTimes.length && count<4;i++) {
-                        if(dayTimes[i]>now) {
-                            forecastIds[count]=order[i];
-                            forecastTimestamps[count]=dayTimes[i];
-                            forecastTimes[count]=formatWidgetClock(clock,dayTimes[i]);
-                            count++;
-                        }
-                    }
-                    for(int i=0;i<order.length && count<4;i++) {
-                        long ts=(i==0 && timeline.day.nextFajr>now) ? timeline.day.nextFajr : 0L;
-                        forecastIds[count]=order[i];
-                        forecastTimestamps[count]=ts;
-                        forecastTimes[count]=formatWidgetClock(clock,ts);
-                        count++;
-                    }
-                }
-            } else {
-                for(int i=0;i<4;i++) {
-                    forecastIds[i]="";
-                    forecastTimestamps[i]=0L;
-                    forecastTimes[i]="--:--";
-                }
-            }
         }
         private String formatWidgetClock(java.text.SimpleDateFormat formatter,long timestamp) {
             String text=presentation.clock(formatter,timestamp);
@@ -147,13 +127,6 @@ public final class PrayerWidgetHelper {
             // Arabic-Indic digits are weak bidi characters. A strong LTR boundary
             // keeps the translated day period after the numeric clock in every field.
             return separator<0?text:text.substring(0,separator)+"\u200E"+text.substring(separator);
-        }
-        public String chipClock(String id) {
-            switch(id) {
-                case "fajr":return fajrStr;case "sunrise":return sunriseStr;case "dhuhr":return dhuhrStr;
-                case "asr":return asrStr;case "maghrib":return maghribStr;case "isha":return ishaStr;
-                default:return "--:--";
-            }
         }
     }
 
@@ -165,14 +138,8 @@ public final class PrayerWidgetHelper {
     public static void updateAllWidgets(Context context,WidgetTimelineState state,int[][] ids) {
         context=themeContext(context,state.presentation.theme);
         AppWidgetManager manager=AppWidgetManager.getInstance(context);
-        WidgetProgressPalette.Fill fill=ids.length>0&&ids[0].length>0?progressFill(context,state):null;
         for(int i=0;i<ids.length;i++) for(int id:ids[i])
-            updateWidget(context,manager,id,state,i,fill);
-    }
-
-    private static WidgetProgressPalette.Fill progressFill(Context context,WidgetTimelineState state) {
-        return WidgetProgressPalette.Fill.of(context,state.valid,state.startTimestamp,
-            state.targetTimestamp,state.now);
+            updateWidget(context,manager,id,state,i);
     }
 
     private static void setupChronometer(RemoteViews views,int viewId,WidgetTimelineState state) {
@@ -190,7 +157,6 @@ public final class PrayerWidgetHelper {
         views.setInt(root,"setLayoutDirection","rtl".equals(state.presentation.direction)?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
     }
 
-
     private static PendingIntent getOpenAppIntent(Context context) {
         Intent intent = new Intent(context, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -198,11 +164,11 @@ public final class PrayerWidgetHelper {
     }
 
     public static void updateStripWidget(Context context, AppWidgetManager manager, int id, WidgetTimelineState state) {
-        updateWidget(context, manager, id, state, 0, progressFill(context, state));
+        updateWidget(context, manager, id, state, 0);
     }
 
     private static void updateWidget(Context context, AppWidgetManager manager, int id,
-                                     WidgetTimelineState state, int variant, WidgetProgressPalette.Fill fill) {
+                                     WidgetTimelineState state, int variant) {
         Bundle options = manager.getAppWidgetOptions(id);
         if (options == null) options = Bundle.EMPTY;
         if (Build.VERSION.SDK_INT >= 31) {
@@ -215,7 +181,7 @@ public final class PrayerWidgetHelper {
                 for (SizeF size : sizes) {
                     if (size != null && size.getWidth() > 0 && size.getHeight() > 0)
                         layouts.put(size, createWidgetViews(context, state, variant, size.getWidth(),
-                            size.getHeight(), fill));
+                            size.getHeight()));
                 }
                 if (!layouts.isEmpty()) {
                     manager.updateAppWidget(id, new RemoteViews(layouts));
@@ -228,9 +194,9 @@ public final class PrayerWidgetHelper {
         float minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
         float maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
         RemoteViews portrait = createWidgetViews(context, state, variant, minWidth,
-            maxHeight > 0 ? maxHeight : minHeight, fill);
+            maxHeight > 0 ? maxHeight : minHeight);
         if (maxWidth > 0 && minHeight > 0 && (maxWidth != minWidth || minHeight != maxHeight)) {
-            RemoteViews landscape = createWidgetViews(context, state, variant, maxWidth, minHeight, fill);
+            RemoteViews landscape = createWidgetViews(context, state, variant, maxWidth, minHeight);
             manager.updateAppWidget(id, new RemoteViews(landscape, portrait));
         } else {
             manager.updateAppWidget(id, portrait);
@@ -240,81 +206,35 @@ public final class PrayerWidgetHelper {
     /** The same per-size native presentation used by the host and native visual regressions. */
     static RemoteViews createWidgetViews(Context context, WidgetTimelineState state,
                                          int requestedVariant, float widthDp, float heightDp) {
-        return createWidgetViews(context, state, requestedVariant, widthDp, heightDp,
-            progressFill(context, state));
-    }
-
-    static RemoteViews createWidgetViews(Context context, WidgetTimelineState state,
-                                         int requestedVariant, float widthDp, float heightDp,
-                                         WidgetProgressPalette.Fill fill) {
         String theme = state.presentation.theme;
-        context = themeContext(context, theme);
-        WidgetLayout layout = new WidgetLayout(context, state, 0, widthDp, heightDp);
+        Context themed = themeContext(context, theme);
+        WidgetLayout layout = new WidgetLayout(themed, state, 0, widthDp, heightDp);
         int variant = layout.variant;
-        RemoteViews views = new RemoteViews(context.getPackageName(), layout.layoutId());
-        int label = state.isWarm ? WARM_LABELS[variant] : LABELS[variant];
-        views.setTextViewText(label, state.label);
-        views.setInt(label, "setMaxLines", state.valid ? 1 : 4);
-        setSize(views, label, layout.labelSize());
-        float labelWidth = layout.textWidth(state.label, layout.labelSize(), true) + 2;
-        if (widthDp > 0) labelWidth = Math.min(labelWidth, layout.contentWidth());
-        views.setInt(label, "setMinWidth", layout.px(labelWidth));
-        views.setViewVisibility(LABELS[variant], state.isWarm ? View.GONE : View.VISIBLE);
-        views.setViewVisibility(WARM_LABELS[variant], state.isWarm ? View.VISIBLE : View.GONE);
-        setSize(views, state.isWarm ? LABELS[variant] : WARM_LABELS[variant], layout.labelSize());
+        HeaderTone tone = headerTone(state);
+        RemoteViews views = new RemoteViews(themed.getPackageName(), R.layout.widget_prayer_strip);
+        views.setTextViewText(LABELS[variant], layout.displayLabel);
+        views.setInt(LABELS[variant], "setMaxLines", state.valid ? 1 : 4);
+        setSize(views, LABELS[variant], layout.labelSizePx);
+        if (layout.showTargetTime) {
+            views.setViewVisibility(TARGET_TIMES[variant], View.VISIBLE);
+            views.setTextViewText(TARGET_TIMES[variant], state.nextTime);
+            setSize(views, TARGET_TIMES[variant], layout.targetTimeSizePx);
+        } else {
+            views.setViewVisibility(TARGET_TIMES[variant], View.GONE);
+        }
         setupChronometer(views, COUNTDOWNS[variant], state);
         views.setViewVisibility(COUNTDOWNS[variant], state.valid ? View.VISIBLE : View.GONE);
-        setSize(views, COUNTDOWNS[variant], layout.countdownSize());
-        views.setInt(COUNTDOWNS[variant], "setMinWidth", layout.px(layout.countdownWidth()));
-        views.setInt(COUNTDOWNS[variant], "setMinHeight", layout.px(layout.countdownHeight()));
-        views.setViewPadding(R.id.widget_progress_container, 0, layout.px(layout.progressGap()), 0, 0);
-        if (Build.VERSION.SDK_INT >= 31) {
-            // System mode keeps both palettes host-resolvable. Forced modes
-            // send the same palette for either launcher configuration.
-            boolean live=fill!=null;
-            views.setViewVisibility(R.id.widget_progress_container, live ? View.VISIBLE : View.GONE);
-            for(int progressId:PROGRESS)
-                views.setViewVisibility(progressId,
-                    progressId==R.id.pb_widget_progress_green&&live ? View.VISIBLE : View.GONE);
-            if(live) {
-                views.setProgressBar(R.id.pb_widget_progress_green,1000,state.progress,false);
-                views.setColorStateList(R.id.pb_widget_progress_green,"setProgressTintList",
-                    "dark".equals(theme) ? fill.darkList : fill.lightList,
-                    "light".equals(theme) ? fill.lightList : fill.darkList);
-                views.setColorStateList(R.id.pb_widget_progress_green, "setProgressBackgroundTintList",
-                    themeResource(theme, R.color.w_track, R.color.w_light_track, R.color.w_dark_track));
-            }
-        } else {
-            // Before API 31 RemoteViews cannot send ColorStateList setters.
-            // XML tint resources preserve both forced and system modes.
-            RemoteViews bars = new RemoteViews(context.getPackageName(), themeResource(theme,
-                R.layout.widget_progress_system, R.layout.widget_progress_light, R.layout.widget_progress_dark));
-            views.removeAllViews(R.id.widget_progress_container);
-            views.addView(R.id.widget_progress_container, bars);
-            int selected=progressViewId(state.progressStage);
-            views.setViewVisibility(R.id.widget_progress_container, selected==View.NO_ID ? View.GONE : View.VISIBLE);
-            for(int progressId:PROGRESS)
-                views.setViewVisibility(progressId,progressId==selected ? View.VISIBLE : View.GONE);
-            if(selected!=View.NO_ID) views.setProgressBar(selected,1000,state.progress,false);
-        }
-        views.setViewPadding(R.id.tv_strip_countdown, 0, layout.px(layout.tight ? 0 : 2), 0, 0);
-        int horizontal = layout.px(layout.horizontalInset());
-        int vertical = layout.px(layout.verticalInset());
-        views.setViewPadding(ROOTS[variant], horizontal, vertical, horizontal, vertical);
-        views.setOnClickPendingIntent(ROOTS[variant], getOpenAppIntent(context));
-        applyTheme(context, views, state, variant);
+        setSize(views, COUNTDOWNS[variant], layout.countdownSizePx);
+        views.setInt(COUNTDOWNS[variant], "setMinWidth", layout.countdownMinWidthPx);
+        views.setInt(COUNTDOWNS[variant], "setMinHeight", layout.countdownMinHeightPx);
+        views.setViewPadding(COUNTDOWNS[variant], 0, layout.countdownTopPadPx, 0, 0);
+        views.setViewPadding(PRIMARY_GROUPS[variant], layout.horizontalInsetPx, layout.verticalInsetPx,
+                layout.horizontalInsetPx, layout.verticalInsetPx);
+        views.setContentDescription(ROOTS[variant], state.valid ? state.summaryText : state.label);
+        views.setOnClickPendingIntent(ROOTS[variant], getOpenAppIntent(themed));
+        applyTheme(themed, views, state, layout, variant, tone);
         applyDirection(views, ROOTS[variant], state);
         return views;
-    }
-
-    private static int progressViewId(WidgetProgress stage) {
-        switch(stage) {
-            case GREEN:return R.id.pb_widget_progress_green;
-            case GOLD:return R.id.pb_widget_progress_gold;
-            case AMBER:return R.id.pb_widget_progress_amber;
-            case SOFT_RED:return R.id.pb_widget_progress_soft_red;
-            default:return View.NO_ID;
-        }
     }
 
     private static void setSize(RemoteViews views, int id, float pixels) {
@@ -348,14 +268,64 @@ public final class PrayerWidgetHelper {
         return "light".equals(theme) ? light : "dark".equals(theme) ? dark : system;
     }
 
-    private static void applyTheme(Context context, RemoteViews views, WidgetTimelineState state, int variant) {
+    private static void applyTheme(Context context, RemoteViews views, WidgetTimelineState state,
+                                   WidgetLayout layout, int variant, HeaderTone tone) {
         String theme = state.presentation.theme;
         String effectiveTheme = effectiveTheme(context, theme);
-        views.setInt(ROOTS[variant], "setBackgroundResource", themeResource(effectiveTheme,
-            R.drawable.widget_card_bg, R.drawable.widget_card_bg_light, R.drawable.widget_card_bg_dark));
+        boolean rtl = "rtl".equals(state.presentation.direction);
+
+        if (Build.VERSION.SDK_INT >= 31) {
+            if ("system".equals(theme)) {
+                Bitmap lightBmp = WidgetMizanBackdrop.render(themeContext(context, "light"), false,
+                        state, tone, layout.widthDp, layout.heightDp, layout.compactRadius, rtl);
+                Bitmap darkBmp = WidgetMizanBackdrop.render(themeContext(context, "dark"), true,
+                        state, tone, layout.widthDp, layout.heightDp, layout.compactRadius, rtl);
+                views.setIcon(BACKDROPS[variant], "setImageIcon",
+                        Icon.createWithBitmap(lightBmp), Icon.createWithBitmap(darkBmp));
+            } else {
+                boolean night = "dark".equals(theme);
+                Bitmap bmp = WidgetMizanBackdrop.render(context, night,
+                        state, tone, layout.widthDp, layout.heightDp, layout.compactRadius, rtl);
+                Icon icon = Icon.createWithBitmap(bmp);
+                views.setIcon(BACKDROPS[variant], "setImageIcon", icon, icon);
+            }
+        } else {
+            boolean night = "dark".equals(effectiveTheme);
+            views.setImageViewBitmap(BACKDROPS[variant],
+                    WidgetMizanBackdrop.render(context, night, state, tone,
+                            layout.widthDp, layout.heightDp, layout.compactRadius, rtl));
+        }
+
         setTextColorResource(context, views, COUNTDOWNS[variant], R.color.w_text_primary, theme);
-        setTextColorResource(context, views, LABELS[variant], R.color.w_accent, theme);
-        setTextColorResource(context, views, WARM_LABELS[variant], R.color.w_warm_text, theme);
+        setTextColorResource(context, views, TARGET_TIMES[variant], R.color.w_text_secondary, theme);
+
+        int labelColor;
+        switch (tone) {
+            case URGENT:
+                labelColor = R.color.w_warm_text;
+                views.setViewVisibility(DOTS[variant], View.VISIBLE);
+                views.setImageViewResource(DOTS[variant], themeResource(effectiveTheme,
+                        R.drawable.widget_dot_warm, R.drawable.widget_dot_warm_light, R.drawable.widget_dot_warm_dark));
+                break;
+            case APPROACHING_WARM:
+                labelColor = R.color.w_warm_text;
+                views.setViewVisibility(DOTS[variant], View.GONE);
+                break;
+            case APPROACHING:
+                labelColor = R.color.w_gold_text;
+                views.setViewVisibility(DOTS[variant], View.GONE);
+                break;
+            case RECOVERY:
+                labelColor = R.color.w_text_primary;
+                views.setViewVisibility(DOTS[variant], View.GONE);
+                break;
+            case CALM:
+            default:
+                labelColor = R.color.w_accent;
+                views.setViewVisibility(DOTS[variant], View.GONE);
+                break;
+        }
+        setTextColorResource(context, views, LABELS[variant], labelColor, theme);
     }
 
     private static long scheduledTransition=0,scheduledCosmetic=0,scheduledFallback=0;

@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="w_card_radius">20dp</dimen>
+    <dimen name="w_card_radius">22dp</dimen>
 </resources>

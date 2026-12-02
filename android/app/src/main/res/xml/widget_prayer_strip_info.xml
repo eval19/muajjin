@@ -10,4 +10,5 @@
     android:minResizeWidth="110dp"
     android:minResizeHeight="40dp"
     android:resizeMode="horizontal|vertical"
+    android:description="@string/widget_strip_description"
     android:widgetCategory="home_screen" />

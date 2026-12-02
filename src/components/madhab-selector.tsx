@@ -15,14 +15,14 @@ export function MadhabSelector({ value, onChange }: MadhabSelectorProps) {
         type="button"
         variant={value === 0 ? 'default' : 'outline'}
         onClick={() => onChange(0)}
-        className="w-full">
+        className="h-auto min-h-10 w-full whitespace-normal px-3 py-2 text-center leading-snug">
         {t('madhabs.shafi')}
       </Button>
       <Button
         type="button"
         variant={value === 1 ? 'default' : 'outline'}
         onClick={() => onChange(1)}
-        className="w-full">
+        className="h-auto min-h-10 w-full whitespace-normal px-3 py-2 text-center leading-snug">
         {t('madhabs.hanafi')}
       </Button>
     </div>

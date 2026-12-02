@@ -37,8 +37,12 @@ Native contract
 NativePrayerCalculator.calculate(Calendar,double,double,int,int) returns epoch
 milliseconds in order [fajr,sunrise,dhuhr,asr,maghrib,isha]. Calendar local date
 components and its timezone, not coordinates or the global default timezone,
-select the calculation date. IDs 1,2,3,4,5,7,8,9,10,11,12,15 match the web mapping;
-12 and 15 both select MoonsightingCommittee. Madhab 0/1 gives shadow factors 1/2.
+select the calculation date. IDs 1,2,3,4,5,7,8,9,10,11,12,13,14,15,17,18,19,20,21,23,24
+match the web mapping; 12 and 15 both select MoonsightingCommittee, 13 selects Turkey
+(Diyanet), and 14/17/18/19/20/21/23/24 configure national twilight angles and ihtiyat
+minute adjustments (including fajrAdjustment/ishaAdjustment and optional 6-element
+user adjustments in [-60, 60] via calculate(..., int[])). Madhab 0/1 gives shadow
+factors 1/2.
 Factories retain their method adjustments, default MiddleOfTheNight high-latitude
 rule, unresolved polar circles, General shafaq, Singapore UP rounding (including
 advancing a full minute at :00), Tehran Maghrib 4.5-degree angle, and moonsighting

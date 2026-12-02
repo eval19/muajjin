@@ -1,4 +1,5 @@
 import { LabeledInputField } from '@/components/form/labeled-input-field';
+import { CitySearchInput } from '@/components/location/city-search-input';
 import { LocationAutoDetectButton } from '@/components/location/location-auto-detect-button';
 import { LocationStatusAlert } from '@/components/location/location-status-alert';
 import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
@@ -10,6 +11,7 @@ import { useApp } from '@/contexts/app-context';
 import { useTranslation } from '@/contexts/translation-context';
 import { useLocationDetection } from '@/hooks/use-location-detection';
 import type { UserSettings } from '@/types';
+import { recommendPrayerPreset } from '@/utils/prayer-preset-recommender';
 import { MapPin } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FC } from 'react';
@@ -19,23 +21,57 @@ const TimeLocationSettings: FC = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { settings, updateSettings } = useApp();
-  const { timeFormat, city, country, latitude: committedLatitude, longitude: committedLongitude, manualLocation } = settings;
-  const [localSettings, setLocalSettings] = useState<Pick<UserSettings, 'timeFormat' | 'city' | 'country' | 'latitude' | 'longitude' | 'manualLocation'>>({
-    timeFormat, city, country, latitude: committedLatitude, longitude: committedLongitude, manualLocation,
+  const {
+    timeFormat,
+    city,
+    country,
+    countryCode,
+    latitude: committedLatitude,
+    longitude: committedLongitude,
+    manualLocation,
+  } = settings;
+  const [localSettings, setLocalSettings] = useState<
+    Pick<
+      UserSettings,
+      'timeFormat' | 'city' | 'country' | 'countryCode' | 'latitude' | 'longitude' | 'manualLocation'
+    >
+  >({
+    timeFormat,
+    city,
+    country,
+    countryCode: countryCode ?? '',
+    latitude: committedLatitude,
+    longitude: committedLongitude,
+    manualLocation,
   });
   const [latitudeText, setLatitudeText] = useState(Number.isFinite(settings.latitude) ? String(settings.latitude) : '');
   const [longitudeText, setLongitudeText] = useState(Number.isFinite(settings.longitude) ? String(settings.longitude) : '');
   const { detect, cancel, isDetecting, status } = useLocationDetection((location) => {
-    setLocalSettings((previous) => ({ ...previous, latitude: location.latitude, longitude: location.longitude, city: location.city, country: location.country }));
+    setLocalSettings((previous) => ({
+      ...previous,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      city: location.city,
+      country: location.country,
+      countryCode: location.countryCode ?? '',
+    }));
     setLatitudeText(String(location.latitude));
     setLongitudeText(String(location.longitude));
   });
   useEffect(() => {
     cancel();
-    setLocalSettings({ timeFormat, city, country, latitude: committedLatitude, longitude: committedLongitude, manualLocation });
+    setLocalSettings({
+      timeFormat,
+      city,
+      country,
+      countryCode: countryCode ?? '',
+      latitude: committedLatitude,
+      longitude: committedLongitude,
+      manualLocation,
+    });
     setLatitudeText(Number.isFinite(committedLatitude) ? String(committedLatitude) : '');
     setLongitudeText(Number.isFinite(committedLongitude) ? String(committedLongitude) : '');
-  }, [timeFormat, city, country, committedLatitude, committedLongitude, manualLocation, cancel]);
+  }, [timeFormat, city, country, countryCode, committedLatitude, committedLongitude, manualLocation, cancel]);
   const latitude = latitudeText.trim() === '' ? NaN : Number(latitudeText);
   const longitude = longitudeText.trim() === '' ? NaN : Number(longitudeText);
   const valid = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 &&
@@ -43,8 +79,25 @@ const TimeLocationSettings: FC = () => {
   const handleSave = () => {
     if (!valid) return;
     cancel();
-    const country = latitude === localSettings.latitude && longitude === localSettings.longitude ? localSettings.country : '';
-    if (updateSettings({ ...localSettings, latitude, longitude, country })) navigate(-1);
+    const sameCoords = latitude === localSettings.latitude && longitude === localSettings.longitude;
+    const nextCountry = sameCoords ? localSettings.country : '';
+    const nextCountryCode = sameCoords ? localSettings.countryCode ?? '' : '';
+    const autoMethodUpdate =
+      settings.autoMethod && (nextCountryCode || nextCountry)
+        ? { method: recommendPrayerPreset({ countryCode: nextCountryCode, country: nextCountry }).method }
+        : {};
+    if (
+      updateSettings({
+        ...localSettings,
+        ...autoMethodUpdate,
+        latitude,
+        longitude,
+        country: nextCountry,
+        countryCode: nextCountryCode,
+      })
+    ) {
+      navigate(-1);
+    }
   };
   const updateSetting = <K extends keyof typeof localSettings>(key: K, value: (typeof localSettings)[K]) => {
     cancel();
@@ -76,6 +129,33 @@ const TimeLocationSettings: FC = () => {
           <MapPin className="h-5 w-5 text-muted-foreground" />
           <Label className="text-base">{t('settings.locationSection')}</Label>
         </div>
+
+        {/* Auto Detect Button */}
+        <LocationAutoDetectButton
+          isDetecting={isDetecting}
+          onClick={detect}
+        />
+
+        {/* Status Message */}
+        <LocationStatusAlert status={status} mode="settings" />
+
+        {/* City Search */}
+        <CitySearchInput
+          label={t('settings.searchCityLabel')}
+          onSelect={(selected) => {
+            cancel();
+            setLocalSettings((previous) => ({
+              ...previous,
+              latitude: selected.latitude,
+              longitude: selected.longitude,
+              city: selected.city,
+              country: selected.country,
+              countryCode: selected.countryCode ?? '',
+            }));
+            setLatitudeText(String(selected.latitude));
+            setLongitudeText(String(selected.longitude));
+          }}
+        />
 
         {/* Location Name */}
         <LabeledInputField
@@ -116,15 +196,6 @@ const TimeLocationSettings: FC = () => {
           required
           containerClassName="space-y-1"
         />
-
-        {/* Auto Detect Button */}
-        <LocationAutoDetectButton
-          isDetecting={isDetecting}
-          onClick={detect}
-        />
-
-        {/* Status Message */}
-        <LocationStatusAlert status={status} mode="settings" />
       </div>
 
       <SettingsSaveButton onClick={handleSave} disabled={!valid} />

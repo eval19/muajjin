@@ -1,9 +1,11 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { z } from 'zod';
-import type { UserSettings } from '@/types';
+import type { PrayerAdjustments, UserSettings } from '@/types';
 import { calculatePrayerInstants } from '@/services/prayer-times-local';
 import { addLocalDays, localDateKey } from '@/utils/time-utils';
 import english from '@/i18n/template-en.json';
+
+export type AdjustmentsTuple = [number, number, number, number, number, number];
 
 export interface WidgetScheduleDay {
   date: string;
@@ -38,6 +40,7 @@ export interface PrayerSchedulePayload {
     longitude: number;
     method: number;
     madhab: number;
+    adjustments?: AdjustmentsTuple;
   };
   schedule: {
     schema: 2;
@@ -47,6 +50,11 @@ export interface PrayerSchedulePayload {
     days: WidgetScheduleDay[];
   };
 }
+const adjustmentEntry = z.number().finite().int().min(-60).max(60);
+const adjustmentsTupleSchema = z.tuple([
+  adjustmentEntry, adjustmentEntry, adjustmentEntry,
+  adjustmentEntry, adjustmentEntry, adjustmentEntry,
+]);
 // Match NativeScheduleStore.epoch: positive integral milliseconds within Date range.
 const nativeEpoch = z.number().finite().int().positive().max(8.64e15);
 const scheduleStatusSchema = z.object({
@@ -64,16 +72,22 @@ const scheduleStatusSchema = z.object({
   method: z.union([
     z.literal(1), z.literal(2), z.literal(3), z.literal(4),
     z.literal(5), z.literal(7), z.literal(8), z.literal(9),
-    z.literal(10), z.literal(11), z.literal(12), z.literal(15),
+    z.literal(10), z.literal(11), z.literal(12), z.literal(13),
+    z.literal(14), z.literal(15), z.literal(17), z.literal(18),
+    z.literal(19), z.literal(20), z.literal(21), z.literal(23),
+    z.literal(24),
   ]),
   madhab: z.union([z.literal(0), z.literal(1)]),
+  adjustments: adjustmentsTupleSchema.optional(),
   revision: z.string().min(1).max(1024),
 }).refine((status) => status.validFrom < status.validUntil);
 const widgetReliabilitySchema = z.object({
   exactAlarmSupported: z.boolean(),
   exactAlarmAllowed: z.boolean(),
   batteryUnrestricted: z.boolean(),
+  notificationsAllowed: z.boolean().optional(),
   widgetsPresent: z.boolean(),
+  pinSupported: z.boolean().optional(),
   nextTransition: z.number().finite().int().nonnegative(),
   lastDispatch: z.number().finite().int().nonnegative(),
 });
@@ -83,8 +97,24 @@ export interface PrayerWidgetPluginInterface {
   getWidgetReliability(): Promise<unknown>;
   openExactAlarmSettings(): Promise<void>;
   openBatteryOptimizationSettings(): Promise<void>;
+  requestPinWidget?(): Promise<{ supported: boolean; requested: boolean }>;
+  requestNotificationPermission?(): Promise<{ granted: boolean }>;
+  clearNativeData?(): Promise<{ success: boolean }>;
   updateSchedule(payload: PrayerSchedulePayload): Promise<{ success: boolean }>;
   updatePresentation(payload: { revision: string; presentation: WidgetPresentation }): Promise<{ success: boolean }>;
+}
+
+export function nonZeroAdjustmentsTuple(adjustments?: PrayerAdjustments): AdjustmentsTuple | undefined {
+  if (!adjustments) return undefined;
+  const tuple: AdjustmentsTuple = [
+    adjustments.fajr,
+    adjustments.sunrise,
+    adjustments.dhuhr,
+    adjustments.asr,
+    adjustments.maghrib,
+    adjustments.isha,
+  ];
+  return tuple.some((value) => value !== 0) ? tuple : undefined;
 }
 interface SyncRequest {
   settings: UserSettings;
@@ -131,11 +161,13 @@ export function buildWidgetSchedule(settings: UserSettings, now: Date): PrayerSc
   const first = new Date(now);
   first.setHours(0, 0, 0, 0);
   first.setDate(first.getDate() - 2);
+  const adjustments = nonZeroAdjustmentsTuple(settings.prayerAdjustments);
   const calculation: PrayerSchedulePayload['calculation'] = {
     engine: 'adhan-4.4.3', timezonePolicy: 'device',
     latitude: settings.latitude === undefined ? 21.3891 : settings.latitude!,
     longitude: settings.longitude === undefined ? 39.8579 : settings.longitude!,
-    method: settings.method, madhab: settings.madhab,
+    method: settings.method, madhab: settings.madhab!,
+    ...(adjustments ? { adjustments } : {}),
   };
   let previousIsha = calculatePrayerInstants(addLocalDays(first, -1), settings).isha.getTime();
   let current = calculatePrayerInstants(first, settings);
@@ -179,12 +211,14 @@ export function createWidgetSync(
         const settings = request.settings;
         const targetLat = settings.latitude === undefined ? 21.3891 : settings.latitude;
         const targetLon = settings.longitude === undefined ? 39.8579 : settings.longitude;
+        const adjustments = nonZeroAdjustmentsTuple(settings.prayerAdjustments);
         let targetTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         let key = JSON.stringify({
           engine: 'adhan-4.4.3', timezonePolicy: 'device',
           latitude: targetLat,
           longitude: targetLon,
           method: settings.method, madhab: settings.madhab,
+          ...(adjustments ? { adjustments } : {}),
           timezone: targetTimezone,
         });
         let now = clock();
@@ -214,6 +248,7 @@ export function createWidgetSync(
               latitude: targetLat,
               longitude: targetLon,
               method: settings.method, madhab: settings.madhab,
+              ...(adjustments ? { adjustments } : {}),
               timezone: targetTimezone,
             });
             nearExpiry = addLocalDays(now, 2).getTime();
@@ -225,6 +260,8 @@ export function createWidgetSync(
             validatedStatus.longitude === targetLon &&
             validatedStatus.method === settings.method &&
             validatedStatus.madhab === settings.madhab &&
+            JSON.stringify(validatedStatus.adjustments ?? [0, 0, 0, 0, 0, 0]) ===
+              JSON.stringify(adjustments ?? [0, 0, 0, 0, 0, 0]) &&
             now.getTime() >= validatedStatus.validFrom &&
             nearExpiry < validatedStatus.validUntil
           ) {
@@ -307,4 +344,30 @@ export async function openExactAlarmSettings(): Promise<void> {
 
 export async function openBatteryOptimizationSettings(): Promise<void> {
   await PrayerWidget.openBatteryOptimizationSettings();
+}
+
+export async function requestPinPrayerWidget(): Promise<{ supported: boolean; requested: boolean }> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android' || !Capacitor.isPluginAvailable('PrayerWidget')) {
+    return { supported: false, requested: false };
+  }
+  const result = await PrayerWidget.requestPinWidget?.();
+  return {
+    supported: Boolean(result?.supported),
+    requested: Boolean(result?.requested),
+  };
+}
+
+export async function requestNotificationPermission(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android' || !Capacitor.isPluginAvailable('PrayerWidget')) {
+    return true;
+  }
+  const result = await PrayerWidget.requestNotificationPermission?.();
+  return result?.granted === true;
+}
+
+export async function clearNativePrayerData(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android' || !Capacitor.isPluginAvailable('PrayerWidget')) {
+    return;
+  }
+  await PrayerWidget.clearNativeData?.();
 }

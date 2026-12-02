@@ -18,12 +18,12 @@ public class PrayerNotificationHelper {
     public static final int NOTIFICATION_ID = 1001;
 
     private static final String TAG = "PrayerNotification";
-    private static String lastTitle,lastContent,lastChip,lastDirection,lastLanguage,lastFormat,lastLocation;
+    private static String lastTitle,lastContent,lastDirection,lastLanguage,lastFormat,lastLocation;
     private static int lastProgress;
     private static boolean lastWarm,lastTimed;
     private static long lastTarget;
     private static void clearPostedState() {
-        lastTitle=lastContent=lastChip=lastDirection=lastLanguage=lastFormat=lastLocation=null;
+        lastTitle=lastContent=lastDirection=lastLanguage=lastFormat=lastLocation=null;
     }
 
     public static boolean isConsumerActive(Context context) {
@@ -58,13 +58,9 @@ public class PrayerNotificationHelper {
         String content = bidi.unicodeWrap(timed
             ? state.footerText + " · " + state.label
             : presentation.locationName);
-        long remainingMinutes = timed ? Math.max(0L, state.targetTimestamp - state.now) / 60000L : 0L;
-        String chipText = timed
-            ? bidi.unicodeWrap(state.nextName + " " + presentation.remaining(remainingMinutes))
-            : "";
         int progress = timed ? Math.max(0, Math.min(100, state.progress / 10)) : 0;
         if (!force && lastTitle != null && title.equals(lastTitle) && content.equals(lastContent)
-            && chipText.equals(lastChip) && progress==lastProgress && state.isWarm==lastWarm
+            && progress==lastProgress && state.isWarm==lastWarm
             && timed==lastTimed && state.targetTimestamp==lastTarget
             && presentation.direction.equals(lastDirection) && presentation.language.equals(lastLanguage)
             && presentation.timeFormat.equals(lastFormat) && presentation.locationName.equals(lastLocation)) return;
@@ -79,7 +75,7 @@ public class PrayerNotificationHelper {
             Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(context, CHANNEL_ID)
                 : new Notification.Builder(context);
-            builder.setSmallIcon(R.mipmap.ic_launcher)
+            builder.setSmallIcon(R.drawable.ic_stat_muajjin)
                    .setContentTitle(title)
                    .setContentText(content)
                    .setContentIntent(pi)
@@ -95,10 +91,10 @@ public class PrayerNotificationHelper {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     builder.setChronometerCountDown(true);
                 }
-                applyAndroid16LiveUpdate(nm, builder, chipText);
+                applyAndroid16LiveUpdate(nm, builder);
             }
             nm.notify(NOTIFICATION_ID, builder.build());
-            lastTitle=title;lastContent=content;lastChip=chipText;lastProgress=progress;
+            lastTitle=title;lastContent=content;lastProgress=progress;
             lastWarm=state.isWarm;lastTimed=timed;lastTarget=state.targetTimestamp;
             lastDirection=presentation.direction;lastLanguage=presentation.language;
             lastFormat=presentation.timeFormat;lastLocation=presentation.locationName;
@@ -146,7 +142,7 @@ public class PrayerNotificationHelper {
         }
     }
 
-    private static void applyAndroid16LiveUpdate(NotificationManager nm, Notification.Builder builder, String chipText) {
+    private static void applyAndroid16LiveUpdate(NotificationManager nm, Notification.Builder builder) {
         if (Build.VERSION.SDK_INT < 35) return; // Android 15/16+
 
         try {
@@ -164,11 +160,7 @@ public class PrayerNotificationHelper {
                     Method promoteMethod = builder.getClass().getMethod("setRequestPromotedOngoing", boolean.class);
                     promoteMethod.invoke(builder, true);
                 } catch (NoSuchMethodException ignored) {}
-
-                try {
-                    Method chipMethod = builder.getClass().getMethod("setShortCriticalText", CharSequence.class);
-                    chipMethod.invoke(builder, chipText);
-                } catch (NoSuchMethodException ignored) {}
+                // Omit setShortCriticalText so Android 16 renders a live ticking Chronometer chip.
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.e(TAG, "Failed to apply promoted ongoing prayer notification features", error);

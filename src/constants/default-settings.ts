@@ -1,4 +1,13 @@
-import { UserSettings } from '@/types';
+import { PrayerAdjustments, UserSettings } from '@/types';
+
+export const DEFAULT_PRAYER_ADJUSTMENTS: PrayerAdjustments = {
+  fajr: 0,
+  sunrise: 0,
+  dhuhr: 0,
+  asr: 0,
+  maghrib: 0,
+  isha: 0,
+};
 
 /**
  * Default settings for values NOT set during onboarding
@@ -9,6 +18,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   jamaahTimes: {}, // No Jama'ah times set by default
   method: 1, // Karachi (will be set in onboarding)
   madhab: 1, // Hanafi (will be set in onboarding)
+  autoMethod: false,
+  prayerAdjustments: { ...DEFAULT_PRAYER_ADJUSTMENTS },
 
   // Saum Adjustments
   suhoorAdjustment: 0, // No adjustment
@@ -22,6 +33,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   manualLocation: true, // Always use manual location
   city: 'Makkah', // Fallback (will be set in onboarding)
   country: 'Saudi Arabia', // Fallback (will be set in onboarding)
+  countryCode: '',
   latitude: 21.3891, // Makkah fallback (will be set in onboarding)
   longitude: 39.8579, // Makkah fallback (will be set in onboarding)
 
@@ -35,10 +47,12 @@ export const DEFAULT_SETTINGS: UserSettings = {
  * Users MUST select these values during onboarding
  */
 export const ONBOARDING_DEFAULTS = {
-  method: 1, // University of Islamic Sciences, Karachi (default - can be changed)
-  madhab: null, // User must select
+  method: 3, // Muslim World League fallback when country/timezone unknown
+  madhab: 0 as 0 | 1 | null,
+  autoMethod: true,
   city: '', // Empty - user must set
-  country: 'Bangladesh', // Set by location detection
+  country: '', // Set by location detection or search
+  countryCode: '',
   latitude: 0, // Empty - user must set
   longitude: 0, // Empty - user must set
 };
@@ -62,8 +76,10 @@ export const DEFAULT_CONTAINER_ORDER = [
 export const FALLBACK_SETTINGS: UserSettings = {
   method: 1,
   madhab: 1,
+  autoMethod: false,
   timeFormat: 'system',
   jamaahTimes: {},
+  prayerAdjustments: { ...DEFAULT_PRAYER_ADJUSTMENTS },
   suhoorAdjustment: 0,
   iftarAdjustment: 0,
   hijriAdjustment: 0,
@@ -71,6 +87,7 @@ export const FALLBACK_SETTINGS: UserSettings = {
   manualLocation: true,
   city: 'Makkah',
   country: 'Saudi Arabia',
+  countryCode: '',
   latitude: 21.3891,
   longitude: 39.8579,
   widgetLargeText: false,

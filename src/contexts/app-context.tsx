@@ -2,7 +2,7 @@ import { createContext, useContext, useCallback, useEffect, useState } from 'rea
 import type { FC, ReactNode } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { readNativeSystemTimeFormat } from '@/services/widget-sync-service';
+import { clearNativePrayerData, readNativeSystemTimeFormat } from '@/services/widget-sync-service';
 import { getSystemTimeFormat, setSystemTimeFormat } from '@/utils/time-utils';
 import { useLocalStorage } from '@/hooks/use-local-storage';
 import { defaultAppSettings } from '@/utils/settings-storage';
@@ -75,7 +75,11 @@ export const AppProvider: FC<{ children: ReactNode }> = ({ children }) => {
       }
       return next;
     }), [setSettings]);
-  const resetSettings = useCallback(() => reset(['muajjin-onboarding-completed']), [reset]);
+  const resetSettings = useCallback(() => {
+    const ok = reset(['muajjin-onboarding-completed']);
+    if (ok) void clearNativePrayerData().catch(() => undefined);
+    return ok;
+  }, [reset]);
   return (
     <AppContext.Provider value={{ settings, updateSettings, resetSettings, storageError: status.error, systemTimeFormat, bridgeFailed, setBridgeFailed }}>
       {children}

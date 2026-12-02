@@ -21,7 +21,7 @@ import { useNavigate } from 'react-router-dom';
 
 const SettingsHome: FC = () => {
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const { t, activeTranslation } = useTranslation();
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -74,6 +74,7 @@ const SettingsHome: FC = () => {
       id: 'translations',
       icon: Languages,
       label: t('settings.translations'),
+      subtitle: activeTranslation?.meta.languageName ?? 'English',
       color: 'text-indigo-500',
       bgColor: 'bg-indigo-500/10',
       route: '/settings/translations',
@@ -142,7 +143,14 @@ const SettingsHome: FC = () => {
                 <Icon className={`h-5 w-5 ${category.color}`} />
               </div>
 
-              <span className="min-w-0 flex-1 break-words font-semibold">{category.label}</span>
+              <span className="min-w-0 flex-1 break-words font-semibold">
+                {category.label}
+                {'subtitle' in category && category.subtitle && (
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    <bdi>{category.subtitle}</bdi>
+                  </span>
+                )}
+              </span>
               <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground rtl:rotate-180" />
             </button>
           </Card>

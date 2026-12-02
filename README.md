@@ -22,9 +22,9 @@
 </p>
 
 <p align="center">
-  <img src="android/app/src/main/res/drawable-nodpi/widget_preview_strip.png" width="240" alt="Muajjin 2x1 home-screen widget in light mode">
+  <img src="android/app/src/main/res/drawable-nodpi/widget_preview_strip.png" width="240" alt="Muajjin Mizan 2x1 home-screen widget in light mode">
   &nbsp;&nbsp;
-  <img src="android/app/src/main/res/drawable-night-nodpi/widget_preview_strip.png" width="240" alt="Muajjin 2x1 home-screen widget in dark mode">
+  <img src="android/app/src/main/res/drawable-night-nodpi/widget_preview_strip.png" width="240" alt="Muajjin Mizan 2x1 home-screen widget in dark mode">
 </p>
 
 ## What Muajjin does
@@ -37,28 +37,28 @@ Muajjin calculates daily Salat and Saum times directly on your device from your 
 
 | Area | Original Muajjin | This fork |
 | --- | --- | --- |
-| Home-screen widget | None | Native 2x1 resizable Android widget with live countdown and color-shifting progress bar |
+| Home-screen widget | None | Native Muajjin Mizan 2x1 resizable Android widget with Meridian Flood backdrop, live countdown, and 1-tap pinning |
 | Lock-screen countdown | None | Ongoing countdown notification with Android 15/16 Live Update chip support where available |
 | Offline Android renewal | Needs the app opened | Native Java prayer and Hijri engine keeps a 30-day schedule and renews it offline |
-| Languages | English, Bengali, custom imports | Adds built-in Arabic with RTL layout and IBM Plex Sans Arabic |
-| Location setup | GPS and IP fallback | Cancellable, time-bounded requests with approximate location support |
-| Diagnostics | None | Widget reliability screen showing exact-alarm and battery status, last refresh, and next update |
+| Languages | English, Bengali, custom imports | Adds built-in Arabic with RTL layout, IBM Plex Sans Arabic, and language selection on first launch |
+| Location setup | GPS and IP fallback | Streamlined 2-step onboarding, offline city search, cancellable GPS lookup, and country-based calculation presets |
+| Diagnostics | None | Widget reliability screen with 1-click permission setup, exact-alarm and battery status, last refresh, and next update |
 | Power and lifecycle | Standard React timers | Event-driven boundary updates; native alarms cancel when no widget or notification is active |
 
 ## Features
 
 ### Android widget and live notification
 
-- A 2x1 Strip widget (`110x40dp` minimum, horizontally and vertically resizable) displays the next prayer label, a live seconds countdown, and an elapsed-interval bar.
-- On Android 12 and newer, the progress bar blends smoothly from green through gold and amber to soft rose-red as the next prayer gets closer. Android 7 through 11 use a four-stage color bar.
-- Within the last 15 minutes before Fajr, Sunrise, Asr, Maghrib, or Isha, the label switches to a warm amber color.
+- **Muajjin Mizan** is a 2x1 Strip widget (`110x40dp` minimum, horizontally and vertically resizable) with stacked prayer status header, large tabular live seconds countdown, and a **Meridian Flood** elapsed-interval backdrop divided across the card with RTL/LTR direction support.
+- Smooth color progression across the interval highlights the final 15 minutes before Fajr, Sunrise, Asr, Maghrib, or Isha with warm amber urgency accents.
+- On Android 8+, you can add the widget directly from the home-screen **Mizan** card or at the end of onboarding with a single tap, or place it manually from your launcher's widget picker.
 - Light, dark, and system theme settings apply to the widget without recalculating schedules. Display settings also include a 1.2x larger widget text option.
 - Widget clocks and Hijri numerals follow your device numbering preference independently of the app language, so Arabic-Indic or Bengali digits work even when labels are in English.
 - On Android, an ongoing notification keeps the next prayer countdown visible in the shade and lock screen, and uses Android 15/16 promoted Live Update chips when supported by the system.
 
 ### Daily prayer and fasting tools
 
-- Eleven calculation methods (Karachi, ISNA, Muslim World League, Umm al-Qura Makkah, Egyptian, Tehran, Dubai, Kuwait, Qatar, Singapore, and Moonsighting Committee Worldwide) plus Shafi'i/Maliki/Hanbali and Hanafi Asr options.
+- Twenty calculation methods (Karachi, ISNA, Muslim World League, Umm al-Qura Makkah, Egyptian, Tehran, Dubai, Kuwait, Qatar, Singapore, Moonsighting Committee Worldwide, Diyanet Turkey, Spiritual Administration of Muslims of Russia, Malaysia JAKIM, Tunisia, Algeria, Indonesia KEMENAG, Morocco, Jordan, and France UOIF) with automatic country-based preset suggestions, per-prayer minute offsets, plus Shafi'i/Maliki/Hanbali and Hanafi Asr options.
 - Current prayer progress bar, next prayer card, full daily timetable with custom Jama'ah times, and prohibited prayer windows (Shuruq, Zawal, Ghurub).
 - Suhoor end and Iftar start times with individual +/- 10 minute adjustments.
 - Upcoming timetable to check prayer times for any single date or full month between 1900 and 2100.
@@ -78,8 +78,8 @@ Requires Android 7.0 (API 24) or newer.
 
 1. Open [Releases](https://github.com/eval19/muajjin/releases) and download the signed `.apk` file (skip source archives, Actions ZIPs, or files ending in `-unsigned.apk`).
 2. Open the APK on your phone and allow installation from your browser or file manager if prompted.
-3. Open Muajjin and finish location and calculation setup, using automatic detection or manual latitude/longitude entry.
-4. Long-press an empty space on your home screen, open **Widgets**, find **Muajjin**, and place the Strip widget.
+3. Open Muajjin and finish the two-step onboarding: choose your app language, set your location (GPS, offline city search, or coordinates), and review the suggested calculation method and optional widget/exact-alarm setup.
+4. Tap **Add Widget** on the home-screen **Mizan** card (or long-press an empty space on your home screen, open **Widgets**, find **Muajjin**, and place the widget).
 
 Updating an existing install requires a matching signing certificate. Because this fork uses its own signing key, it will not install directly over an APK from the original project or another distributor. Do not uninstall an existing copy as a workaround, because Android removes local settings, Qaza counts, and custom fonts when an app is uninstalled.
 
@@ -91,11 +91,11 @@ Muajjin has no user accounts, no ads, and no analytics. Your settings, Qaza coun
 
 A few optional features use the network:
 
-- Automatic GPS lookup sends coordinates to OpenStreetMap Nominatim to resolve your city and country name.
+- Automatic GPS lookup sends coordinates to OpenStreetMap Nominatim to resolve your city and country name, and online city search queries Nominatim when your city is not found in the built-in offline dataset.
 - IP-based location fallback contacts `ip-api.com` or `ipwhois.app`, which see your IP address.
 - GitHub-mode builds check GitHub Releases for app updates.
 
-Entering coordinates manually keeps location setup completely offline. Note that the browser web build does not include a service worker, so opening it in a web browser still requires an internet connection on load. See the [Privacy Policy](docs/PRIVACY_POLICY.md) for full details.
+Selecting a city from the built-in offline dataset or entering coordinates manually keeps location setup completely offline. Note that the browser web build does not include a service worker, so opening it in a web browser still requires an internet connection on load. See the [Privacy Policy](docs/PRIVACY_POLICY.md) for full details.
 
 ## Development
 

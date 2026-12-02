@@ -21,6 +21,14 @@ public final class NativePrayerCalculator {
      * @throws IllegalStateException for unresolved astronomical prayer outcomes
      */
     public static long[] calculate(Calendar date, double latitude, double longitude, int method, int madhab) {
+        return calculate(date, latitude, longitude, method, madhab, null);
+    }
+
+    /**
+     * Calculate actual epoch milliseconds with optional 6-element user minute adjustments
+     * [fajr, sunrise, dhuhr, asr, maghrib, isha] constrained to [-60, 60].
+     */
+    public static long[] calculate(Calendar date, double latitude, double longitude, int method, int madhab, int[] userAdjustments) {
         NativeCalendarMath.requireDate(date);
         if (!Double.isFinite(latitude) || latitude < -90 || latitude > 90
                 || !Double.isFinite(longitude) || longitude < -180 || longitude > 180) {
@@ -28,6 +36,16 @@ public final class NativePrayerCalculator {
         }
         if (madhab != 0 && madhab != 1) {
             throw new IllegalArgumentException("Unsupported madhab; expected 0 (Shafi) or 1 (Hanafi)");
+        }
+        if (userAdjustments != null) {
+            if (userAdjustments.length != 6) {
+                throw new IllegalArgumentException("User prayer adjustments must contain 6 entries");
+            }
+            for (int adjustment : userAdjustments) {
+                if (adjustment < -60 || adjustment > 60) {
+                    throw new IllegalArgumentException("User prayer adjustments must be between -60 and 60 minutes");
+                }
+            }
         }
         Method parameters = Method.forId(method);
         int year = date.get(Calendar.YEAR);
@@ -73,17 +91,38 @@ public final class NativePrayerCalculator {
             double angleBased = instant(midnightUtc, solar.hourAngle(-parameters.maghribAngle, true));
             if (sunset < angleBased && isha > angleBased) maghrib = angleBased;
         }
-        // Supported factories use MiddleOfTheNight, unresolved polar circles,
-        // Shafaq.General and zero user adjustments, exactly as the web app does.
-        long[] result = new long[] {
-            rounded(fajr, parameters.roundUp),
-            rounded(addSeconds(sunrise, parameters.sunriseAdjustment * 60), parameters.roundUp),
-            rounded(addSeconds(dhuhr, parameters.dhuhrAdjustment * 60), parameters.roundUp),
-            rounded(addSeconds(asr, parameters.asrAdjustment * 60), parameters.roundUp),
-            rounded(addSeconds(maghrib, parameters.maghribAdjustment * 60), parameters.roundUp),
-            rounded(isha, parameters.roundUp)
+        int uFajr = userAdjustments == null ? 0 : userAdjustments[0];
+        int uSunrise = userAdjustments == null ? 0 : userAdjustments[1];
+        int uDhuhr = userAdjustments == null ? 0 : userAdjustments[2];
+        int uAsr = userAdjustments == null ? 0 : userAdjustments[3];
+        int uMaghrib = userAdjustments == null ? 0 : userAdjustments[4];
+        int uIsha = userAdjustments == null ? 0 : userAdjustments[5];
+        // Supported factories use MiddleOfTheNight, unresolved polar circles and
+        // Shafaq.General, combining method and optional user minute adjustments cleanly.
+        return new long[] {
+            adjustedRounded(fajr, parameters.fajrAdjustment + uFajr, parameters.roundUp),
+            adjustedRounded(sunrise, parameters.sunriseAdjustment + uSunrise, parameters.roundUp),
+            adjustedRounded(dhuhr, parameters.dhuhrAdjustment + uDhuhr, parameters.roundUp),
+            adjustedRounded(asr, parameters.asrAdjustment + uAsr, parameters.roundUp),
+            adjustedRounded(maghrib, parameters.maghribAdjustment + uMaghrib, parameters.roundUp),
+            adjustedRounded(isha, parameters.ishaAdjustment + uIsha, parameters.roundUp)
         };
-        return result;
+    }
+
+    private static long adjustedRounded(double epoch, int totalMinutes, boolean roundUp) {
+        double shifted = totalMinutes == 0 ? epoch : addSeconds(epoch, totalMinutes * 60);
+        return rounded(shifted, roundUp);
+    }
+
+    public static boolean isSupportedMethod(int id) {
+        switch (id) {
+            case 1: case 2: case 3: case 4: case 5: case 7: case 8: case 9:
+            case 10: case 11: case 12: case 13: case 14: case 15:
+            case 17: case 18: case 19: case 20: case 21: case 23: case 24:
+                return true;
+            default:
+                return false;
+        }
     }
 
     // TimeComponents floors hours, minutes and seconds separately. Rounding
@@ -116,38 +155,52 @@ public final class NativePrayerCalculator {
 
     // Immutable factory parameters, so neither method nor madhab state leaks.
     private enum Method {
-        KARACHI(18, 18, 0, 0, 0, 1, 0, 0, false),
-        NORTH_AMERICA(15, 15, 0, 0, 0, 1, 0, 0, false),
-        MUSLIM_WORLD_LEAGUE(18, 17, 0, 0, 0, 1, 0, 0, false),
-        UMM_AL_QURA(18.5, 0, 90, 0, 0, 0, 0, 0, false),
-        EGYPTIAN(19.5, 17.5, 0, 0, 0, 1, 0, 0, false),
-        TEHRAN(17.7, 14, 0, 4.5, 0, 0, 0, 0, false),
-        DUBAI(18.2, 18.2, 0, 0, -3, 3, 3, 3, false),
-        KUWAIT(18, 17.5, 0, 0, 0, 0, 0, 0, false),
-        QATAR(18, 0, 90, 0, 0, 0, 0, 0, false),
-        SINGAPORE(20, 18, 0, 0, 0, 1, 0, 0, true),
-        MOONSIGHTING(18, 18, 0, 0, 0, 5, 0, 3, false);
+        KARACHI(18, 18, 0, 0, 0, 0, 1, 0, 0, 0, false),
+        NORTH_AMERICA(15, 15, 0, 0, 0, 0, 1, 0, 0, 0, false),
+        MUSLIM_WORLD_LEAGUE(18, 17, 0, 0, 0, 0, 1, 0, 0, 0, false),
+        UMM_AL_QURA(18.5, 0, 90, 0, 0, 0, 0, 0, 0, 0, false),
+        EGYPTIAN(19.5, 17.5, 0, 0, 0, 0, 1, 0, 0, 0, false),
+        TEHRAN(17.7, 14, 0, 4.5, 0, 0, 0, 0, 0, 0, false),
+        DUBAI(18.2, 18.2, 0, 0, 0, -3, 3, 3, 3, 0, false),
+        KUWAIT(18, 17.5, 0, 0, 0, 0, 0, 0, 0, 0, false),
+        QATAR(18, 0, 90, 0, 0, 0, 0, 0, 0, 0, false),
+        SINGAPORE(20, 18, 0, 0, 0, 0, 1, 0, 0, 0, true),
+        MOONSIGHTING(18, 18, 0, 0, 0, 0, 5, 0, 3, 0, false),
+        TURKEY(18, 17, 0, 0, 0, -7, 5, 4, 7, 0, false),
+        RUSSIA(16, 15, 0, 0, 0, 0, 1, 0, 0, 0, false),
+        JAKIM(20, 18, 0, 0, 0, 0, 1, 0, 0, 0, false),
+        TUNISIA(18, 18, 0, 0, 0, 0, 1, 0, 0, 0, false),
+        ALGERIA(18, 17, 0, 0, 0, 0, 1, 0, 0, 0, false),
+        KEMENAG(20, 18, 0, 0, 2, -2, 2, 2, 2, 2, false),
+        MOROCCO(19, 17, 0, 0, 0, 0, 5, 0, 5, 0, false),
+        JORDAN(18, 18, 0, 0, 0, 0, 1, 0, 5, 0, false),
+        FRANCE(12, 12, 0, 0, 0, 0, 1, 0, 0, 0, false);
 
         final double fajrAngle;
         final double ishaAngle;
         final int ishaInterval;
         final double maghribAngle;
+        final int fajrAdjustment;
         final int sunriseAdjustment;
         final int dhuhrAdjustment;
         final int asrAdjustment;
         final int maghribAdjustment;
+        final int ishaAdjustment;
         final boolean roundUp;
 
         Method(double fajrAngle, double ishaAngle, int ishaInterval, double maghribAngle,
-                int sunriseAdjustment, int dhuhrAdjustment, int asrAdjustment, int maghribAdjustment, boolean roundUp) {
+                int fajrAdjustment, int sunriseAdjustment, int dhuhrAdjustment, int asrAdjustment,
+                int maghribAdjustment, int ishaAdjustment, boolean roundUp) {
             this.fajrAngle = fajrAngle;
             this.ishaAngle = ishaAngle;
             this.ishaInterval = ishaInterval;
             this.maghribAngle = maghribAngle;
+            this.fajrAdjustment = fajrAdjustment;
             this.sunriseAdjustment = sunriseAdjustment;
             this.dhuhrAdjustment = dhuhrAdjustment;
             this.asrAdjustment = asrAdjustment;
             this.maghribAdjustment = maghribAdjustment;
+            this.ishaAdjustment = ishaAdjustment;
             this.roundUp = roundUp;
         }
 
@@ -165,6 +218,15 @@ public final class NativePrayerCalculator {
                 case 11: return SINGAPORE;
                 case 12:
                 case 15: return MOONSIGHTING;
+                case 13: return TURKEY;
+                case 14: return RUSSIA;
+                case 17: return JAKIM;
+                case 18: return TUNISIA;
+                case 19: return ALGERIA;
+                case 20: return KEMENAG;
+                case 21: return MOROCCO;
+                case 23: return JORDAN;
+                case 24: return FRANCE;
                 default: throw new IllegalArgumentException("Unsupported prayer calculation method: " + id);
             }
         }

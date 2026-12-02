@@ -27,6 +27,7 @@ import { Check, GripVertical, Trash2, Upload } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FC } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 
 import { DEFAULT_CONTAINER_ORDER } from '@/constants/default-settings';
 import { useApp } from '@/contexts/app-context';
@@ -36,6 +37,8 @@ import {
   openExactAlarmSettings,
   readLiveUpdateEnabled,
   readWidgetReliability,
+  requestNotificationPermission,
+  requestPinPrayerWidget,
   writeLiveUpdateEnabled,
 } from '@/services/widget-sync-service';
 import type { WidgetReliability } from '@/services/widget-sync-service';
@@ -130,11 +133,20 @@ const DisplaySettings: FC = () => {
   const [liveUpdateEnabled, setLiveUpdateEnabled] = useState<boolean | null>(null);
   const [liveUpdateBusy, setLiveUpdateBusy] = useState(false);
   const [liveUpdateError, setLiveUpdateError] = useState(false);
-  const refreshReliability = useCallback(async () => {
+  const [pinFallbackHint, setPinFallbackHint] = useState(false);
+  const pinRequestedRef = useRef(false);
+  const refreshReliability = useCallback(async (fromResume = false) => {
     if (!nativeAndroid) return;
     try {
-      setReliability(await readWidgetReliability());
+      const latest = await readWidgetReliability();
+      setReliability(latest);
       setReliabilityError(false);
+      if (latest.widgetsPresent) {
+        pinRequestedRef.current = false;
+        setPinFallbackHint(false);
+      } else if (fromResume && pinRequestedRef.current) {
+        setPinFallbackHint(true);
+      }
     } catch {
       setReliabilityError(true);
     }
@@ -143,7 +155,7 @@ const DisplaySettings: FC = () => {
   useEffect(() => {
     if (!nativeAndroid) return;
     let disposed = false;
-    void refreshReliability();
+    void refreshReliability(false);
     void readLiveUpdateEnabled()
       .then((enabled) => {
         if (!disposed) {
@@ -155,11 +167,11 @@ const DisplaySettings: FC = () => {
         if (!disposed) setLiveUpdateError(true);
       });
     const onFocus = () => {
-      if (!disposed) void refreshReliability();
+      if (!disposed) void refreshReliability(true);
     };
     window.addEventListener('focus', onFocus);
     const listener = App.addListener('appStateChange', ({ isActive }) => {
-      if (isActive && !disposed) void refreshReliability();
+      if (isActive && !disposed) void refreshReliability(true);
     });
     return () => {
       disposed = true;
@@ -170,6 +182,10 @@ const DisplaySettings: FC = () => {
     };
   }, [nativeAndroid, refreshReliability]);
 
+  const effectiveLiveUpdateEnabled =
+    liveUpdateEnabled === null
+      ? null
+      : Boolean(liveUpdateEnabled && reliability?.notificationsAllowed !== false);
   const exactStatus = !reliability
     ? t('settings.widgetChecking')
     : reliability.exactAlarmSupported === false
@@ -396,24 +412,41 @@ const DisplaySettings: FC = () => {
               <div className="min-w-0">
                 <p className="font-medium">{t('settings.liveNotificationToggle')}</p>
                 <p className="text-sm text-muted-foreground">
-                  {liveUpdateEnabled === null
+                  {effectiveLiveUpdateEnabled === null
                     ? t('settings.widgetChecking')
-                    : liveUpdateEnabled
+                    : effectiveLiveUpdateEnabled
                       ? t('settings.liveNotificationOn')
                       : t('settings.liveNotificationOff')}
                 </p>
               </div>
               <Switch
                 aria-label={t('settings.liveNotificationToggle')}
-                checked={liveUpdateEnabled ?? false}
-                disabled={liveUpdateEnabled === null || liveUpdateBusy}
+                checked={effectiveLiveUpdateEnabled ?? false}
+                disabled={effectiveLiveUpdateEnabled === null || liveUpdateBusy}
                 onCheckedChange={(checked) => {
                   setLiveUpdateBusy(true);
                   setLiveUpdateError(false);
-                  void writeLiveUpdateEnabled(checked)
-                    .then((committed) => setLiveUpdateEnabled(committed))
-                    .catch(() => setLiveUpdateError(true))
-                    .finally(() => setLiveUpdateBusy(false));
+                  if (checked) {
+                    void requestNotificationPermission()
+                      .then(async (granted) => {
+                        if (!granted) {
+                          toast.error(t('settings.liveNotificationUnavailable'));
+                          return writeLiveUpdateEnabled(false);
+                        }
+                        return writeLiveUpdateEnabled(true);
+                      })
+                      .then((committed) => {
+                        setLiveUpdateEnabled(committed);
+                        void refreshReliability(false);
+                      })
+                      .catch(() => setLiveUpdateError(true))
+                      .finally(() => setLiveUpdateBusy(false));
+                  } else {
+                    void writeLiveUpdateEnabled(false)
+                      .then((committed) => setLiveUpdateEnabled(committed))
+                      .catch(() => setLiveUpdateError(true))
+                      .finally(() => setLiveUpdateBusy(false));
+                  }
                 }}
                 className="shrink-0 cursor-pointer"
               />
@@ -436,6 +469,50 @@ const DisplaySettings: FC = () => {
               <p className="text-sm text-destructive">
                 {t('settings.widgetReliabilityUnavailable')}
               </p>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <span className="text-sm font-medium">
+                {t('settings.widgetHomeStatus')}
+              </span>
+              <span className="text-sm text-muted-foreground">
+                {!reliability
+                  ? t('settings.widgetChecking')
+                  : reliability.widgetsPresent
+                    ? t('settings.widgetActiveOnHome')
+                    : t('settings.widgetNotAddedYet')}
+              </span>
+            </div>
+            {reliability && !reliability.widgetsPresent && (
+              <div className="space-y-1.5">
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => {
+                    void requestPinPrayerWidget()
+                      .then((res) => {
+                        if (!res.supported || !res.requested) {
+                          pinRequestedRef.current = false;
+                          setPinFallbackHint(true);
+                        } else {
+                          pinRequestedRef.current = true;
+                        }
+                        return refreshReliability(false);
+                      })
+                      .catch(() => {
+                        pinRequestedRef.current = false;
+                        setPinFallbackHint(true);
+                      });
+                  }}>
+                  {t('onboarding.addWidgetButton')}
+                </Button>
+                {(pinFallbackHint || reliability.pinSupported === false) && (
+                  <p className="text-xs text-muted-foreground">
+                    {t('onboarding.addWidgetFallbackHint')}
+                  </p>
+                )}
+              </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <span className="text-sm font-medium">
@@ -462,7 +539,7 @@ const DisplaySettings: FC = () => {
                   className="w-full"
                   onClick={() => {
                     void openExactAlarmSettings()
-                      .then(refreshReliability)
+                      .then(() => refreshReliability(true))
                       .catch(() => setReliabilityError(true));
                   }}>
                   {t('settings.widgetAllowExactAlarms')}
@@ -483,10 +560,12 @@ const DisplaySettings: FC = () => {
               className="w-full"
               onClick={() => {
                 void openBatteryOptimizationSettings()
-                  .then(refreshReliability)
+                  .then(() => refreshReliability(true))
                   .catch(() => setReliabilityError(true));
               }}>
-              {t('settings.widgetOpenBatterySettings')}
+              {reliability && !reliability.batteryUnrestricted
+                ? t('settings.allowBackgroundOneTap')
+                : t('settings.widgetOpenBatterySettings')}
             </Button>
             <div className="space-y-2 border-t border-border pt-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">

@@ -18,6 +18,7 @@ export default [
     ignores: [
       'dist/**', 'android/**', 'node_modules/**', 'build/**', '**/build/**', '*.lock',
       '.tools/**', 'reproducible-output/**', 'native-geolocation-plugin/**',
+      '.agent/**', '.agents/**', '.impeccable/**', '.omp/**',
     ],
   },
   {

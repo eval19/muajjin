@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="w_surface">@color/w_light_surface</color>
+    <color name="w_surface">@color/w_light_mizan_surface</color>
     <color name="w_border">@color/w_light_border</color>
     <color name="w_text_primary">@color/w_light_text_primary</color>
     <color name="w_text_secondary">@color/w_light_text_secondary</color>
@@ -27,4 +27,11 @@
     <color name="w_progress_fill_11">#D9550E</color>
     <color name="w_warm_text">@color/w_light_warm_text</color>
     <color name="w_warm_fill">@color/w_light_warm_fill</color>
+    <color name="w_warm_surface">@color/w_light_warm_surface</color>
+    <color name="w_warm_border">@color/w_light_warm_border</color>
+    <color name="w_gold_text">@color/w_light_gold_text</color>
+    <color name="w_mizan_surface">@color/w_light_mizan_surface</color>
+    <color name="w_mizan_flood_calm">@color/w_light_mizan_flood_calm</color>
+    <color name="w_mizan_flood_gold">@color/w_light_mizan_flood_gold</color>
+    <color name="w_mizan_flood_warm">@color/w_light_mizan_flood_warm</color>
 </resources>
