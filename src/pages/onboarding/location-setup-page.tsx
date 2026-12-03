@@ -1,17 +1,20 @@
 import { LabeledInputField } from '@/components/form/labeled-input-field';
 import { CitySearchInput } from '@/components/location/city-search-input';
-import { LocationAutoDetectButton } from '@/components/location/location-auto-detect-button';
 import { LocationStatusAlert } from '@/components/location/location-status-alert';
+import {
+  OnboardingInfoPanel,
+  OnboardingInfoPill,
+  SolarLatitudeDiagram,
+} from '@/components/onboarding/onboarding-disclosure';
 import { OnboardingPageLayout } from '@/components/onboarding/onboarding-page-layout';
 import { OnboardingStepHeader } from '@/components/onboarding/onboarding-step-header';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { DEFAULT_PRAYER_ADJUSTMENTS } from '@/constants/default-settings';
 import { useApp } from '@/contexts/app-context';
 import { useTranslation } from '@/contexts/translation-context';
 import { useLocationDetection } from '@/hooks/use-location-detection';
 import { recommendPrayerPreset } from '@/utils/prayer-preset-recommender';
-import { CheckCircle2, ChevronDown, MapPin } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Compass, Loader2, MapPin } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -26,7 +29,11 @@ export default function LocationSetupPage() {
     typeof appSettings.longitude === 'number' &&
     Number.isFinite(appSettings.longitude) &&
     Boolean(appSettings.city?.trim()) &&
-    !(appSettings.city === 'Makkah' && appSettings.country === 'Saudi Arabia' && !appSettings.onboardingComplete);
+    !(
+      appSettings.city === 'Makkah' &&
+      appSettings.country === 'Saudi Arabia' &&
+      !appSettings.onboardingComplete
+    );
 
   const [location, setLocation] = useState({
     city: hasSavedLocation ? appSettings.city ?? '' : '',
@@ -36,19 +43,25 @@ export default function LocationSetupPage() {
     longitude: hasSavedLocation ? String(appSettings.longitude) : '',
   });
   const [showManual, setShowManual] = useState(false);
+  const [whyOpen, setWhyOpen] = useState(false);
+  const [whySeen, setWhySeen] = useState(false);
 
-  const { detect, cancel, isDetecting, status } = useLocationDetection((result) => {
-    setLocation({
-      city: result.city,
-      country: result.country,
-      countryCode: result.countryCode ?? '',
-      latitude: String(result.latitude),
-      longitude: String(result.longitude),
-    });
-  });
+  const { detect, cancel, isDetecting, status } = useLocationDetection(
+    (result) => {
+      setLocation({
+        city: result.city,
+        country: result.country,
+        countryCode: result.countryCode ?? '',
+        latitude: String(result.latitude),
+        longitude: String(result.longitude),
+      });
+    },
+  );
 
-  const latitude = location.latitude.trim() === '' ? NaN : Number(location.latitude);
-  const longitude = location.longitude.trim() === '' ? NaN : Number(location.longitude);
+  const latitude =
+    location.latitude.trim() === '' ? NaN : Number(location.latitude);
+  const longitude =
+    location.longitude.trim() === '' ? NaN : Number(location.longitude);
   const valid =
     Number.isFinite(latitude) &&
     latitude >= -90 &&
@@ -57,11 +70,16 @@ export default function LocationSetupPage() {
     longitude >= -180 &&
     longitude <= 180;
 
-  const changeLocation = (key: 'city' | 'latitude' | 'longitude', value: string) => {
+  const changeLocation = (
+    key: 'city' | 'latitude' | 'longitude',
+    value: string,
+  ) => {
     cancel();
     setLocation((previous) => ({
       ...previous,
-      ...(key === 'latitude' || key === 'longitude' ? { country: '', countryCode: '' } : {}),
+      ...(key === 'latitude' || key === 'longitude'
+        ? { country: '', countryCode: '' }
+        : {}),
       [key]: value,
     }));
   };
@@ -100,129 +118,179 @@ export default function LocationSetupPage() {
   return (
     <OnboardingPageLayout
       currentStep={2}
-      onBack={() => navigate('/onboarding/welcome')}>
-      <OnboardingStepHeader
-        title={t('onboarding.setLocation')}
-        description={t('onboarding.setLocationDesc')}
-        icon={<MapPin className="h-10 w-10 text-primary" />}
-      />
+      centerContent
+      onBack={() => navigate('/onboarding/welcome')}
+      footer={
+        <Button
+          onClick={handleContinue}
+          size="lg"
+          className="onboarding-cta min-h-12 w-full rounded-xl text-base font-semibold"
+          disabled={!location.city.trim() || !valid}>
+          {t('onboarding.continue')}
+        </Button>
+      }>
+      <div className="space-y-3">
+        <OnboardingStepHeader
+          title={t('onboarding.setLocation')}
+          description={t('onboarding.setLocationDesc')}
+          action={
+            <OnboardingInfoPill
+              panelId="location-why-note"
+              label={t('onboarding.pillWhyCoordinates')}
+              icon={<Compass className="h-3.5 w-3.5" />}
+              open={whyOpen}
+              hintPulse={!whySeen}
+              onToggle={() => {
+                setWhySeen(true);
+                setWhyOpen((prev) => !prev);
+              }}
+            />
+          }
+        />
 
-      <Card className="shadow-lg">
-        <CardContent className="space-y-4 p-5">
-          {/* Primary Hero CTA: 1-Tap GPS / IP Detection */}
-          <LocationAutoDetectButton
-            variant="default"
-            isDetecting={isDetecting}
-            onClick={detect}
-          />
+        {whyOpen && (
+          <OnboardingInfoPanel
+            id="location-why-note"
+            title={t('onboarding.pillWhyCoordinates')}
+            closeLabel={t('common.close')}
+            onClose={() => setWhyOpen(false)}>
+            <SolarLatitudeDiagram
+              dawnLabel={t('onboarding.diagramDawn')}
+              noonLabel={t('onboarding.diagramNoon')}
+              sunsetLabel={t('onboarding.diagramSunset')}
+            />
+            <p>{t('onboarding.locationWhyBody1')}</p>
+            <p>{t('onboarding.locationWhyBody2')}</p>
+          </OnboardingInfoPanel>
+        )}
+      </div>
 
-          <LocationStatusAlert status={status} mode="onboarding" />
+      {/* Whisper-Soft Sheet */}
+      <section
+        aria-label={t('onboarding.setLocation')}
+        className="onboarding-sheet space-y-4 rounded-2xl bg-card p-5">
+        <Button
+          type="button"
+          onClick={detect}
+          disabled={isDetecting}
+          size="lg"
+          className="onboarding-cta min-h-12 w-full rounded-xl font-semibold">
+          {isDetecting ? (
+            <>
+              <Loader2 aria-hidden="true" className="me-2 h-4 w-4 animate-spin" />
+              <span>{t('onboarding.detecting')}</span>
+            </>
+          ) : (
+            <>
+              <MapPin aria-hidden="true" className="me-2 h-4 w-4" />
+              <span>{t('onboarding.autoDetect')}</span>
+            </>
+          )}
+        </Button>
 
-          {/* City Search (Nominatim online + built-in offline fallback) */}
-          <CitySearchInput
-            onSelect={(selected) => {
-              cancel();
-              setLocation({
-                city: selected.city,
-                country: selected.country,
-                countryCode: selected.countryCode ?? '',
-                latitude: String(selected.latitude),
-                longitude: String(selected.longitude),
-              });
-            }}
-          />
+        <LocationStatusAlert status={status} mode="onboarding" />
 
-          {/* Selected Location Confirmation Card */}
-          {valid && location.city.trim() && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-primary/25 bg-primary/5 p-3">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {t('onboarding.selectedLocationCard')}
-                </p>
-                <p className="truncate text-sm font-semibold">
-                  <bdi>
-                    {location.country
-                      ? `${location.city}, ${location.country}`
-                      : location.city}
-                  </bdi>
-                </p>
-                <p
-                  dir="ltr"
-                  className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {latitude.toFixed(4)}, {longitude.toFixed(4)}
-                </p>
+        <CitySearchInput
+          onSelect={(selected) => {
+            cancel();
+            setLocation({
+              city: selected.city,
+              country: selected.country,
+              countryCode: selected.countryCode ?? '',
+              latitude: String(selected.latitude),
+              longitude: String(selected.longitude),
+            });
+          }}
+        />
+
+        {valid && location.city.trim() && (
+          <div className="flex items-start gap-2.5 border-t border-border/60 pt-3.5">
+            <CheckCircle2
+              aria-hidden="true"
+              className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+            />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                {t('onboarding.selectedLocationCard')}
+              </p>
+              <p className="truncate text-sm font-semibold text-foreground">
+                <bdi>
+                  {location.country
+                    ? `${location.city}, ${location.country}`
+                    : location.city}
+                </bdi>
+              </p>
+              <p
+                dir="ltr"
+                className="text-xs tabular-nums text-muted-foreground">
+                {latitude.toFixed(4)}, {longitude.toFixed(4)}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="border-t border-border/60 pt-1">
+          <button
+            type="button"
+            onClick={() => setShowManual((prev) => !prev)}
+            aria-expanded={showManual}
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span>{t('settings.manualCoordinatesToggle')}</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={`h-4 w-4 transition-transform duration-150 ${
+                showManual ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {showManual && (
+            <div className="space-y-3 pb-1 pt-2">
+              <LabeledInputField
+                id="location-name"
+                label={t('onboarding.locationName')}
+                placeholder={t('onboarding.locationPlaceholder')}
+                value={location.city}
+                onChange={(value) => changeLocation('city', value)}
+                containerClassName="space-y-1.5"
+                inputClassName="min-h-11 bg-background"
+              />
+
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
+                <LabeledInputField
+                  id="latitude"
+                  type="number"
+                  step="0.0001"
+                  label={t('onboarding.latitude')}
+                  placeholder={t('onboarding.latitudePlaceholder')}
+                  value={location.latitude}
+                  onChange={(value) => changeLocation('latitude', value)}
+                  min={-90}
+                  max={90}
+                  required
+                  containerClassName="min-w-0 space-y-1.5"
+                  inputClassName="min-h-11 bg-background"
+                />
+
+                <LabeledInputField
+                  id="longitude"
+                  type="number"
+                  step="0.0001"
+                  label={t('onboarding.longitude')}
+                  placeholder={t('onboarding.longitudePlaceholder')}
+                  value={location.longitude}
+                  onChange={(value) => changeLocation('longitude', value)}
+                  min={-180}
+                  max={180}
+                  required
+                  containerClassName="min-w-0 space-y-1.5"
+                  inputClassName="min-h-11 bg-background"
+                />
               </div>
             </div>
           )}
-
-          {/* Collapsible Manual Coordinate Entry */}
-          <div className="border-t border-border pt-2">
-            <button
-              type="button"
-              onClick={() => setShowManual((prev) => !prev)}
-              aria-expanded={showManual}
-              className="flex w-full items-center justify-between py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
-              <span>{t('settings.manualCoordinatesToggle')}</span>
-              <ChevronDown
-                className={`h-4 w-4 transition-transform ${showManual ? 'rotate-180' : ''}`}
-              />
-            </button>
-
-            {showManual && (
-              <div className="mt-3 space-y-3">
-                <LabeledInputField
-                  id="location-name"
-                  label={t('onboarding.locationName')}
-                  placeholder={t('onboarding.locationPlaceholder')}
-                  value={location.city}
-                  onChange={(value) => changeLocation('city', value)}
-                  containerClassName="space-y-1.5"
-                />
-
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
-                  <LabeledInputField
-                    id="latitude"
-                    type="number"
-                    step="0.0001"
-                    label={t('onboarding.latitude')}
-                    placeholder={t('onboarding.latitudePlaceholder')}
-                    value={location.latitude}
-                    onChange={(value) => changeLocation('latitude', value)}
-                    min={-90}
-                    max={90}
-                    required
-                    containerClassName="min-w-0 space-y-1.5"
-                  />
-
-                  <LabeledInputField
-                    id="longitude"
-                    type="number"
-                    step="0.0001"
-                    label={t('onboarding.longitude')}
-                    placeholder={t('onboarding.longitudePlaceholder')}
-                    value={location.longitude}
-                    onChange={(value) => changeLocation('longitude', value)}
-                    min={-180}
-                    max={180}
-                    required
-                    containerClassName="min-w-0 space-y-1.5"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Continue Button */}
-      <Button
-        onClick={handleContinue}
-        size="lg"
-        className="w-full"
-        disabled={!location.city.trim() || !valid}>
-        {t('onboarding.continue')}
-      </Button>
+        </div>
+      </section>
     </OnboardingPageLayout>
   );
 }

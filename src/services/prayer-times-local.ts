@@ -83,6 +83,33 @@ const ADJUSTMENT_KEYS: readonly (keyof PrayerAdjustments)[] = [
   'isha',
 ];
 
+export interface CalculationMethodParametersInfo {
+  fajrAngle: number;
+  ishaAngle: number;
+  ishaInterval: number;
+  maghribAngle: number;
+  isSeasonal: boolean;
+}
+
+/**
+ * Exposes astronomical twilight angles and fixed intervals for a supported
+ * calculation method without altering prayer calculation state.
+ */
+export function getCalculationMethodParameters(
+  methodId: number,
+): CalculationMethodParametersInfo | null {
+  const factory = METHOD_FACTORIES[methodId];
+  if (!factory) return null;
+  const params = factory();
+  return {
+    fajrAngle: params.fajrAngle,
+    ishaAngle: params.ishaAngle,
+    ishaInterval: params.ishaInterval ?? 0,
+    maghribAngle: params.maghribAngle ?? 0,
+    isSeasonal: methodId === 12 || methodId === 15,
+  };
+}
+
 /**
  * The supplied date selects a local Gregorian calendar day. Adhan returns
  * actual instants; display uses the device timezone, not a location timezone.

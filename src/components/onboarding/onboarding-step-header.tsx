@@ -1,32 +1,42 @@
-import { Fragment, ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+import { ReactNode } from 'react';
 
 interface OnboardingStepHeaderProps {
   title: string;
   description?: string;
-  icon?: ReactNode;
+  action?: ReactNode;
+  align?: 'start' | 'center';
 }
 
 export function OnboardingStepHeader({
   title,
   description,
-  icon,
+  action,
+  align = 'start',
 }: OnboardingStepHeaderProps) {
   return (
-    <Fragment>
-      {icon ? (
-        <div className="flex justify-center">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/10">
-            {icon}
-          </div>
+    <div
+      className={cn(
+        'space-y-2',
+        align === 'center' ? 'text-center' : 'text-start',
+      )}>
+      <h1 className="text-2xl font-bold tracking-tight text-foreground">
+        {title}
+      </h1>
+      {description ? (
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
+      {action ? (
+        <div
+          className={cn(
+            'pt-0.5',
+            align === 'center' ? 'flex justify-center' : 'flex flex-wrap gap-2',
+          )}>
+          {action}
         </div>
       ) : null}
-
-      <div className="space-y-2 text-center">
-        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-        {description ? (
-          <p className="text-base text-muted-foreground">{description}</p>
-        ) : null}
-      </div>
-    </Fragment>
+    </div>
   );
 }
