@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
@@ -28,8 +29,12 @@ import java.util.TimeZone;
 
 public final class PrayerWidgetHelper {
     public static final String PREFS_NAME = "MuajjinPrayerData";
-    private static final long TRANSITION_FALLBACK_MS = 2000L;
-    static final long TRANSITION_DELIVERY_LEEWAY_MS = 50L;
+    private static final long TRANSITION_FALLBACK_MS = 5_000L;
+    static final long TRANSITION_DELIVERY_LEEWAY_MS = 25L;
+    static final long CHRONOMETER_ROUNDING_OFFSET_MS = 750L;
+    static final long MIN_ALARM_FUTURITY_GUARD_MS = 5_500L;
+    static final long INTERACTIVE_COSMETIC_INTERVAL_MS = 180_000L;
+    static final long INTERACTIVE_WAKE_INTERVAL_MS = 60_000L;
     static final Class<?>[] PROVIDERS = {PrayerWidgetStripProvider.class};
     private static final int[] ROOTS = {R.id.widget_strip_root};
     private static final int[] PRIMARY_GROUPS = {R.id.widget_primary_group};
@@ -88,7 +93,7 @@ public final class PrayerWidgetHelper {
             this.presentation=presentation;this.timeline=timeline;this.now=now;valid=timeline!=null;
             java.text.SimpleDateFormat clock=valid?presentation.clockFormatter(context,numericLocale):null;
             targetTimestamp=valid?timeline.target:0;startTimestamp=valid?timeline.start:0;
-            chronometerBase=SystemClock.elapsedRealtime()+Math.max(0,targetTimestamp-now);
+            chronometerBase=computeChronometerBase(SystemClock.elapsedRealtime(),now,targetTimestamp);
             isWarm=valid&&timeline.warm;progress=valid?timeline.progress:0;
             progressStage=WidgetProgress.at(valid,startTimestamp,targetTimestamp,now);
             activePrayerId=valid?timeline.currentId:"";nextPrayerId=valid?timeline.nextId:"";
@@ -328,54 +333,170 @@ public final class PrayerWidgetHelper {
         setTextColorResource(context, views, LABELS[variant], labelColor, theme);
     }
 
-    private static long scheduledTransition=0,scheduledCosmetic=0,scheduledFallback=0;
-    private static boolean scheduledExact=false;
-    private static PendingIntent alarmIntent(Context context,int request,String action) {
-        Intent intent=new Intent(context,PrayerWidgetAlarmReceiver.class);intent.setAction(action);
-        return PendingIntent.getBroadcast(context,request,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    private static volatile long lastKnownNextTransitionAt = 0L;
+    private static volatile long lastKnownRenderAt = 0L;
+
+    /**
+     * Compensates AOSP Chronometer.updateText's (mBase - now - 499) / 1000f rounding offset
+     * so displayed seconds match true nearest-second rounding and hold "00:00" for 500ms past
+     * targetTimestamp while the setAlarmClock broadcast swaps RemoteViews to the next prayer.
+     * Source: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/Chronometer.java
+     */
+    static long computeChronometerBase(long elapsedRealtime, long now, long targetTimestamp) {
+        long remaining = targetTimestamp - now;
+        return remaining > 0L
+                ? elapsedRealtime + remaining + CHRONOMETER_ROUNDING_OFFSET_MS
+                : elapsedRealtime;
     }
-    public static void cancelAlarms(Context context) {
-        AlarmManager am=(AlarmManager)context.getSystemService(Context.ALARM_SERVICE);
-        if(am!=null) {
-            am.cancel(alarmIntent(context,0,PrayerWidgetAlarmReceiver.ACTION_PRAYER_TRANSITION));
-            am.cancel(alarmIntent(context,1,PrayerWidgetAlarmReceiver.ACTION_BAR_PROGRESS_REFRESH));
-            am.cancel(alarmIntent(context,2,PrayerWidgetAlarmReceiver.ACTION_TRANSITION_FALLBACK));
-        }
-        scheduledTransition=scheduledCosmetic=scheduledFallback=0;
-        context.getSharedPreferences(PREFS_NAME,Context.MODE_PRIVATE).edit().remove("next_transition_at").apply();
+
+    static void recordRenderedState(long now, long nextTransitionAt) {
+        lastKnownRenderAt = now;
+        lastKnownNextTransitionAt = nextTransitionAt;
     }
-    public static void scheduleNextAlarm(Context context,WidgetTimelineState state,boolean force) {
-        if(!state.valid) {cancelAlarms(context);return;}
-        AlarmManager am=(AlarmManager)context.getSystemService(Context.ALARM_SERVICE);if(am==null)return;
-        boolean exact=Build.VERSION.SDK_INT<Build.VERSION_CODES.S||am.canScheduleExactAlarms();
-        if(force||scheduledTransition!=state.targetTimestamp||scheduledExact!=exact) {
-            PendingIntent pi=alarmIntent(context,0,PrayerWidgetAlarmReceiver.ACTION_PRAYER_TRANSITION);
-            long triggerAt=state.targetTimestamp+TRANSITION_DELIVERY_LEEWAY_MS;
-            try {
-                if(exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,triggerAt,pi);
-                else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,triggerAt,pi);
-            } catch(SecurityException denied) {
-                exact=false;
-                Log.w("MuajjinWidget","Exact permission denied; transition delivery is approximate",denied);
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,triggerAt,pi);
+
+    static void clearRenderedState() {
+        lastKnownNextTransitionAt = 0L;
+        lastKnownRenderAt = 0L;
+    }
+
+    private static long resolveNextTransitionAt(Context context) {
+        long target = lastKnownNextTransitionAt;
+        if (target <= 0L && context != null) {
+            target = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getLong("next_transition_at", 0L);
+            if (target > 0L) {
+                lastKnownNextTransitionAt = target;
             }
-            scheduledTransition=state.targetTimestamp;scheduledExact=exact;
-            context.getSharedPreferences(PREFS_NAME,Context.MODE_PRIVATE).edit()
-                .putLong("next_transition_at",state.targetTimestamp).apply();
         }
-        // One non-wakeup recovery refresh after the boundary. A successful
-        // transition re-schedules a new fallback and replaces this one.
-        long fallbackAt=state.targetTimestamp+TRANSITION_FALLBACK_MS;
-        PendingIntent fallback=alarmIntent(context,2,PrayerWidgetAlarmReceiver.ACTION_TRANSITION_FALLBACK);
-        if(force||scheduledFallback!=fallbackAt) {
-            am.set(AlarmManager.RTC,fallbackAt,fallback);
-            scheduledFallback=fallbackAt;
+        return target;
+    }
+
+    static boolean hasReachedScheduledTransition(Context context, long now) {
+        long target = resolveNextTransitionAt(context);
+        return target > 0L && now >= target;
+    }
+
+    static boolean shouldDispatchOnScreenSignal(Context context, long now, boolean interactiveWake) {
+        return shouldDispatchOnScreenSignal(resolveNextTransitionAt(context), lastKnownRenderAt, now, interactiveWake);
+    }
+
+    static boolean shouldDispatchOnScreenSignal(long target, long lastRender, long now, boolean interactiveWake) {
+        if (target <= 0L) return false;
+        if (now >= target) return true;
+        if (lastRender <= 0L) return interactiveWake;
+        long minInterval = interactiveWake ? INTERACTIVE_WAKE_INTERVAL_MS : INTERACTIVE_COSMETIC_INTERVAL_MS;
+        return (now - lastRender) >= minInterval;
+    }
+
+    static Intent buildAlarmBroadcastIntent(Context context, String action, boolean foreground) {
+        Intent intent = new Intent(context, PrayerWidgetAlarmReceiver.class)
+                .setAction(action)
+                .setPackage(context.getPackageName());
+        if (foreground) {
+            intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
         }
-        long next=state.timeline.cosmeticTrigger();
-        PendingIntent bar=alarmIntent(context,1,PrayerWidgetAlarmReceiver.ACTION_BAR_PROGRESS_REFRESH);
-        if(next==0) {am.cancel(bar);scheduledCosmetic=0;}
-        else if(force||scheduledCosmetic<=state.now||scheduledCosmetic>next) {
-            am.set(AlarmManager.RTC,next,bar);scheduledCosmetic=next;
+        return intent;
+    }
+
+    private static PendingIntent alarmIntent(Context context, int request, String action, boolean foreground) {
+        return PendingIntent.getBroadcast(
+                context,
+                request,
+                buildAlarmBroadcastIntent(context, action, foreground),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    public static void cancelAlarms(Context context) {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) {
+            am.cancel(alarmIntent(context, 0, PrayerWidgetAlarmReceiver.ACTION_PRAYER_TRANSITION, true));
+            am.cancel(alarmIntent(context, 1, PrayerWidgetAlarmReceiver.ACTION_BAR_PROGRESS_REFRESH, false));
+            am.cancel(alarmIntent(context, 2, PrayerWidgetAlarmReceiver.ACTION_TRANSITION_FALLBACK, true));
+        }
+        PrayerUpdateCoordinator.cancelShortFuturityTransition();
+        clearRenderedState();
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove("next_transition_at")
+                .apply();
+    }
+
+    public static void scheduleNextAlarm(Context context, WidgetTimelineState state, boolean force) {
+        if (!state.valid || state.targetTimestamp <= 0L) {
+            cancelAlarms(context);
+            return;
+        }
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+
+        boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+        PendingIntent transitionPi = alarmIntent(
+                context, 0, PrayerWidgetAlarmReceiver.ACTION_PRAYER_TRANSITION, true);
+        long triggerAt = state.targetTimestamp;
+        boolean scheduledExact = exact;
+        if (exact) {
+            try {
+                // Use setAlarmClock for the 6 daily prayer transitions so Doze, Battery Saver,
+                // App Standby Buckets, and OEM power managers never delay boundary swaps.
+                // Source: https://developer.android.com/develop/background-work/services/alarms#exact
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAt, getOpenAppIntent(context)), transitionPi);
+            } catch (RuntimeException denied) {
+                Log.w("MuajjinWidget", "setAlarmClock failed; trying setExactAndAllowWhileIdle", denied);
+                try {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, transitionPi);
+                } catch (SecurityException exactDenied) {
+                    scheduledExact = false;
+                    Log.w("MuajjinWidget", "Exact alarm permission denied; transition delivery is approximate", exactDenied);
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, transitionPi);
+                }
+            }
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, transitionPi);
+        }
+
+        lastKnownNextTransitionAt = state.targetTimestamp;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putLong("next_transition_at", state.targetTimestamp).apply();
+
+        // Independent exact-while-idle wakeup safety net +5s past boundary; rolled forward or cancelled
+        // as soon as the primary setAlarmClock broadcast swaps to the next prayer.
+        long fallbackAt = state.targetTimestamp + TRANSITION_FALLBACK_MS;
+        PendingIntent fallbackPi = alarmIntent(
+                context, 2, PrayerWidgetAlarmReceiver.ACTION_TRANSITION_FALLBACK, true);
+        if (scheduledExact) {
+            try {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fallbackAt, fallbackPi);
+            } catch (SecurityException exactDenied) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fallbackAt, fallbackPi);
+            }
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fallbackAt, fallbackPi);
+        }
+
+        long nextCosmetic = state.timeline.cosmeticTrigger();
+        PendingIntent barPi = alarmIntent(
+                context, 1, PrayerWidgetAlarmReceiver.ACTION_BAR_PROGRESS_REFRESH, false);
+        if (nextCosmetic <= 0L) {
+            am.cancel(barPi);
+        } else if (scheduledExact && state.timeline.isWarmBoundaryTrigger(nextCosmetic)) {
+            try {
+                am.setExact(AlarmManager.RTC, nextCosmetic, barPi);
+            } catch (SecurityException exactDenied) {
+                am.set(AlarmManager.RTC, nextCosmetic, barPi);
+            }
+        } else {
+            am.set(AlarmManager.RTC, nextCosmetic, barPi);
+        }
+
+        // Android's AlarmManagerService enforces DEFAULT_MIN_FUTURITY = 5000ms on kernel alarms;
+        // when the app is alive within 5.5s of a prayer boundary, schedule an in-process wakeup too.
+        long remainingMs = state.targetTimestamp - System.currentTimeMillis();
+        if (remainingMs > 0L && remainingMs <= MIN_ALARM_FUTURITY_GUARD_MS) {
+            PrayerUpdateCoordinator.scheduleShortFuturityTransition(
+                    context.getApplicationContext(),
+                    remainingMs + TRANSITION_DELIVERY_LEEWAY_MS);
+        } else {
+            PrayerUpdateCoordinator.cancelShortFuturityTransition();
         }
     }
 }

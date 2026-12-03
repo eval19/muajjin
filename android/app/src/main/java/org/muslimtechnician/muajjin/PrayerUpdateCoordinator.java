@@ -5,14 +5,30 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 import java.util.TimeZone;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /** All durable transactions and bounded local renewal run outside the Android UI thread. */
 public final class PrayerUpdateCoordinator {
-    private static final ExecutorService WORKER=Executors.newSingleThreadExecutor();
+    private static final ScheduledExecutorService WORKER=Executors.newSingleThreadScheduledExecutor();
+    private static volatile ScheduledFuture<?> pendingShortTransition;
     private PrayerUpdateCoordinator() {}
     public static void execute(Runnable operation) { WORKER.execute(operation); }
+    static synchronized void cancelShortFuturityTransition() {
+        if (pendingShortTransition != null) {
+            pendingShortTransition.cancel(false);
+            pendingShortTransition = null;
+        }
+    }
+    static synchronized void scheduleShortFuturityTransition(Context appContext, long delayMs) {
+        cancelShortFuturityTransition();
+        pendingShortTransition = WORKER.schedule(
+                () -> dispatchNow(appContext, true),
+                Math.max(10L, delayMs),
+                TimeUnit.MILLISECONDS);
+    }
     public static void dispatch(Context context,boolean force) {
         Context application=context.getApplicationContext();execute(()->dispatchNow(application,force));
     }
@@ -56,6 +72,7 @@ public final class PrayerUpdateCoordinator {
             if(widgets) PrayerWidgetHelper.updateAllWidgets(context,snapshot,ids);
             if(notification) PrayerNotificationHelper.updateLiveUpdateNotification(context,snapshot,force);
             else PrayerNotificationHelper.cancelLiveUpdateNotification(context);
+            PrayerWidgetHelper.recordRenderedState(now,snapshot.valid?snapshot.targetTimestamp:0L);
             PrayerWidgetHelper.scheduleNextAlarm(context,snapshot,force);
         } catch(Exception error) {Log.e("MuajjinCoordinator","Native prayer dispatch failed",error);}
     }

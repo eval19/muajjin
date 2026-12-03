@@ -1,6 +1,7 @@
 package org.muslimtechnician.muajjin;
 
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.Instrumentation;
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -353,6 +354,170 @@ public class PrayerLifecycleInstrumentedTest {
                 }
                 if(!restore.commit()) throw new IllegalStateException("Could not restore native test preferences");
                 PrayerUpdateCoordinator.dispatchNow(context,true);
+            });
+        }
+    }
+
+    @Test public void livePrayerBoundaryTransitionsViaAlarmClockWithoutNegativeCountdown() throws Exception {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context context = instrumentation.getTargetContext();
+        if (!context.getPackageName().endsWith(".debug")) throw new SecurityException("Use a debug test application");
+        AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        assertNotNull(alarms);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            assertTrue("USE_EXACT_ALARM must allow exact alarms on API 31+", alarms.canScheduleExactAlarms());
+        }
+        Intent fgIntent = PrayerWidgetHelper.buildAlarmBroadcastIntent(
+                context, PrayerWidgetAlarmReceiver.ACTION_PRAYER_TRANSITION, true);
+        assertTrue("Transition broadcast must use foreground queue",
+                (fgIntent.getFlags() & Intent.FLAG_RECEIVER_FOREGROUND) != 0);
+
+        SharedPreferences prefs = context.getSharedPreferences(PrayerWidgetHelper.PREFS_NAME, Context.MODE_PRIVATE);
+        Map<String, ?> original = prefs.getAll();
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        AppWidgetHost host = new AppWidgetHost(context, 480272);
+        int widgetId = -1;
+        Activity activity = null;
+        try {
+            host.startListening();
+            widgetId = host.allocateAppWidgetId();
+            Bundle options = new Bundle();
+            options.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220);
+            options.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 220);
+            options.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110);
+            options.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110);
+            options.putInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN);
+            assertTrue("Authorize test-host widget binding",
+                    manager.bindAppWidgetIdIfAllowed(widgetId, new ComponentName(context, PrayerWidgetStripProvider.class), options));
+
+            final int boundId = widgetId;
+            activity = instrumentation.startActivitySync(
+                    new Intent(context, WidgetTestActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            final Activity surface = activity;
+            AtomicReference<AppWidgetHostView> hostViewRef = new AtomicReference<>();
+            instrumentation.runOnMainSync(() -> {
+                AppWidgetHostView view = host.createView(context, boundId, manager.getAppWidgetInfo(boundId));
+                hostViewRef.set(view);
+                float density = surface.getResources().getDisplayMetrics().density;
+                int width = Math.round(220 * density) + view.getPaddingLeft() + view.getPaddingRight();
+                int height = Math.round(110 * density) + view.getPaddingTop() + view.getPaddingBottom();
+                LinearLayout container = new LinearLayout(surface);
+                container.setBackgroundColor(0xff182030);
+                container.addView(view, new LinearLayout.LayoutParams(width, height));
+                ((ViewGroup) surface.findViewById(android.R.id.content)).addView(container);
+            });
+            instrumentation.waitForIdleSync();
+
+            TimeZone zone = TimeZone.getDefault();
+            PrayerSchedule.Calculation config = new PrayerSchedule.Calculation(21.3891, 39.8579, 4, 0);
+            long now = System.currentTimeMillis();
+            long boundary = now + 7_500L;
+            long maghrib = boundary + 3_600_000L;
+            long isha = boundary + 7_200_000L;
+            PrayerSchedule base = PrayerSchedule.renew(now, zone, config);
+            PrayerSchedule.Day[] days = base.days();
+            PrayerSchedule.Day d1 = days[1];
+            PrayerSchedule.Day d2 = days[2];
+            PrayerSchedule.Day d3 = days[3];
+            long fajr = boundary - 180_000L;
+            long sunrise = boundary - 120_000L;
+            long dhuhr = boundary - 60_000L;
+            days[1] = new PrayerSchedule.Day(d1.date, d1.previousIsha, d1.fajr, d1.sunrise, d1.dhuhr, d1.asr, d1.maghrib, d1.isha, fajr);
+            days[2] = new PrayerSchedule.Day(d2.date, d1.isha, fajr, sunrise, dhuhr, boundary, maghrib, isha, d3.fajr);
+            days[3] = new PrayerSchedule.Day(d3.date, isha, d3.fajr, d3.sunrise, d3.dhuhr, d3.asr, d3.maghrib, d3.isha, d3.nextFajr);
+            PrayerSchedule boundarySchedule = new PrayerSchedule(base.timezone, base.validFrom, base.validUntil, days);
+
+            worker(() -> {
+                try {
+                    NativeScheduleStore.saveSchedule(prefs, boundarySchedule, config, "test-live-boundary");
+                    org.json.JSONObject display = NativePresentation.defaults("Makkah").json();
+                    display.put("timeFormat", "12h");
+                    NativeScheduleStore.savePresentation(prefs, NativePresentation.parse(display), "test-live-display");
+                    PrayerUpdateCoordinator.dispatchNow(context, true);
+                } catch (Exception error) {
+                    throw new IllegalStateException(error);
+                }
+            });
+
+            AlarmManager.AlarmClockInfo initialClock = alarms.getNextAlarmClock();
+            assertNotNull("Primary prayer transition must schedule an AlarmClockInfo", initialClock);
+            assertEquals("AlarmClock trigger must match exact prayer boundary", boundary, initialClock.getTriggerTime());
+            assertTrue("Boundary must exceed MIN_ALARM_FUTURITY_GUARD_MS so real AlarmManager triggers it",
+                    boundary - System.currentTimeMillis() > PrayerWidgetHelper.MIN_ALARM_FUTURITY_GUARD_MS);
+
+            long deadline = boundary + 4_500L;
+            boolean sawAsrBeforeBoundary = false;
+            boolean sawMaghribAfterBoundary = false;
+            String lastSeenLabel = "";
+            String lastSeenCountdown = "";
+
+            while (System.currentTimeMillis() <= deadline) {
+                AtomicReference<String> labelRef = new AtomicReference<>("");
+                AtomicReference<String> countdownRef = new AtomicReference<>("");
+                instrumentation.runOnMainSync(() -> {
+                    AppWidgetHostView view = hostViewRef.get();
+                    TextView labelView = view.findViewById(R.id.tv_strip_label);
+                    TextView countdownView = view.findViewById(R.id.tv_strip_countdown);
+                    if (labelView != null && labelView.getText() != null) {
+                        labelRef.set(labelView.getText().toString());
+                    }
+                    if (countdownView != null && countdownView.getText() != null) {
+                        countdownRef.set(countdownView.getText().toString());
+                    }
+                });
+                String labelText = labelRef.get();
+                String countdownText = countdownRef.get();
+                if (!labelText.isEmpty()) lastSeenLabel = labelText;
+                if (!countdownText.isEmpty()) lastSeenCountdown = countdownText;
+                assertFalse("Widget countdown rendered a negative sign: " + countdownText,
+                        countdownText.startsWith("-") || countdownText.startsWith("\u2212"));
+
+                if (labelText.contains("Asr") && System.currentTimeMillis() < boundary) {
+                    sawAsrBeforeBoundary = true;
+                }
+                if (labelText.contains("Maghrib") && System.currentTimeMillis() >= boundary) {
+                    sawMaghribAfterBoundary = true;
+                    break;
+                }
+                Thread.sleep(100);
+            }
+
+            assertTrue("Expected Asr countdown before boundary; lastSeen=" + lastSeenLabel + " / " + lastSeenCountdown,
+                    sawAsrBeforeBoundary);
+            assertTrue("Expected automatic transition to Maghrib via setAlarmClock; lastSeen=" + lastSeenLabel + " / " + lastSeenCountdown,
+                    sawMaghribAfterBoundary);
+
+            AlarmManager.AlarmClockInfo nextClock = alarms.getNextAlarmClock();
+            assertNotNull("Next AlarmClock should re-arm after boundary transition", nextClock);
+            assertEquals("AlarmClock must advance to Maghrib after Asr transition", maghrib, nextClock.getTriggerTime());
+        } finally {
+            if (activity != null) {
+                Activity closing = activity;
+                instrumentation.runOnMainSync(closing::finish);
+            }
+            if (widgetId != -1) {
+                host.deleteAppWidgetId(widgetId);
+            }
+            host.stopListening();
+            host.deleteHost();
+            worker(() -> {
+                SharedPreferences.Editor restore = prefs.edit().clear();
+                for (Map.Entry<String, ?> entry : original.entrySet()) {
+                    Object value = entry.getValue();
+                    String key = entry.getKey();
+                    if (value instanceof String) restore.putString(key, (String) value);
+                    else if (value instanceof Boolean) restore.putBoolean(key, (Boolean) value);
+                    else if (value instanceof Integer) restore.putInt(key, (Integer) value);
+                    else if (value instanceof Long) restore.putLong(key, (Long) value);
+                    else if (value instanceof Float) restore.putFloat(key, (Float) value);
+                    else if (value instanceof java.util.Set<?>) {
+                        java.util.Set<String> strings = new java.util.HashSet<>();
+                        for (Object item : (java.util.Set<?>) value) if (item instanceof String) strings.add((String) item);
+                        restore.putStringSet(key, strings);
+                    }
+                }
+                if (!restore.commit()) throw new IllegalStateException("Could not restore native test preferences");
+                PrayerUpdateCoordinator.dispatchNow(context, true);
             });
         }
     }

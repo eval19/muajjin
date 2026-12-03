@@ -86,7 +86,35 @@ public class PrayerTimelineTest {
     @Test public void lastNightUsesActualNextFajrAndCosmeticCadenceStaysNonSecond() {
         PrayerSchedule s=schedule();long now=s.validUntil-60000L;PrayerTimeline t=PrayerTimeline.at(s,now,UTC);
         assertEquals(s.days()[29].nextFajr,t.target);assertEquals("fajr",t.nextId);
-        assertTrue(t.cosmeticTrigger()-now>=60000L&&t.cosmeticTrigger()-now<=300000L);
+        long next=t.cosmeticTrigger();
+        if (next != 0L) {
+            assertTrue(next - now >= PrayerTimeline.COSMETIC_MIN_INTERVAL_MS
+                && next - now <= PrayerTimeline.COSMETIC_MAX_INTERVAL_MS);
+        }
+        PrayerTimeline earlyNight = PrayerTimeline.at(s, s.days()[29].isha + 60_000L, UTC);
+        long earlyNext = earlyNight.cosmeticTrigger();
+        assertTrue(earlyNext - earlyNight.now >= PrayerTimeline.COSMETIC_MIN_INTERVAL_MS
+            && earlyNext - earlyNight.now <= PrayerTimeline.COSMETIC_MAX_INTERVAL_MS);
+    }
+
+    @Test public void cosmeticTriggerStaysWithinQuotaAndHitsExactWarmBoundary() {
+        PrayerSchedule s = schedule();
+        long midnight = date(13).getTimeInMillis();
+        PrayerTimeline midAsr = PrayerTimeline.at(s, midnight + 12 * 3600000L + 60_000L, UTC);
+        long midNext = midAsr.cosmeticTrigger();
+        assertTrue(midNext - midAsr.now >= PrayerTimeline.COSMETIC_MIN_INTERVAL_MS);
+        assertFalse(midAsr.isWarmBoundaryTrigger(midNext));
+
+        // 18 minutes before Asr (15:00) -> next trigger snaps exactly to 15-minute warm boundary (14:45).
+        PrayerTimeline beforeWarm = PrayerTimeline.at(s, midnight + 15 * 3600000L - 18 * 60_000L, UTC);
+        long warmTrigger = beforeWarm.cosmeticTrigger();
+        assertEquals(midnight + 15 * 3600000L - PrayerTimeline.WARM_LEAD_MS, warmTrigger);
+        assertTrue(beforeWarm.isWarmBoundaryTrigger(warmTrigger));
+
+        // Dhuhr never triggers warm urgency or a warm-boundary snap.
+        PrayerTimeline beforeDhuhr = PrayerTimeline.at(s, midnight + 12 * 3600000L - 18 * 60_000L, UTC);
+        long dhuhrNext = beforeDhuhr.cosmeticTrigger();
+        assertFalse(beforeDhuhr.isWarmBoundaryTrigger(dhuhrNext));
     }
     @Test public void localRenewalBeyondOldHorizonProducesRealFollowingDay() {
         PrayerSchedule.Calculation config=new PrayerSchedule.Calculation(21.3891,39.8579,4,0);

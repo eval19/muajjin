@@ -38,9 +38,9 @@ public class PrayerWidgetAlarmReceiver extends BroadcastReceiver {
         });
     }
     static long earlyTransitionWaitMs(long target,long now) {
-        if(target<=0 || now>=target) return 0L;
+        if(target<=0L || now>=target) return 0L;
         long remaining=target-now;
-        return remaining<=1000L ? remaining+PrayerWidgetHelper.TRANSITION_DELIVERY_LEEWAY_MS : 0L;
+        return remaining<=2000L ? remaining+PrayerWidgetHelper.TRANSITION_DELIVERY_LEEWAY_MS : 0L;
     }
     static boolean mustForceReschedule(boolean transition,boolean fallback,boolean reconcile) {
         return transition||fallback||reconcile;
