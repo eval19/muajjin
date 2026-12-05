@@ -1858,14 +1858,13 @@ public class WidgetPresentationInstrumentedTest {
                         try {
                             TextView labelView = calmRender.root.findViewById(R.id.tv_strip_label);
                             CharSequence renderedLabel = labelView.getText();
+                            assertEquals("Header text matches raw label: " + lang,
+                                calm.label, renderedLabel.toString());
                             int spanCount = renderedLabel instanceof Spanned
                                 ? ((Spanned) renderedLabel).getSpans(0, renderedLabel.length(), ScaleXSpan.class).length
                                 : 0;
-                            if ("en".equals(lang)) {
-                                assertTrue("LTR header widens word spaces with ScaleXSpan", spanCount >= 1);
-                            } else {
-                                assertEquals("RTL header leaves Arabic shaping untouched", 0, spanCount);
-                            }
+                            assertEquals("Header uses natural word spacing without ScaleXSpan: " + lang,
+                                0, spanCount);
                             TextView targetTime = calmRender.root.findViewById(R.id.tv_strip_target_time);
                             assertEquals("Calm 160x96 shows target clock: " + lang,
                                 View.VISIBLE, targetTime.getVisibility());

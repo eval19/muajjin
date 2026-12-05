@@ -6,12 +6,9 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.text.Layout;
-import android.text.SpannableString;
-import android.text.Spanned;
 import android.text.StaticLayout;
 import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
-import android.text.style.ScaleXSpan;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 
@@ -28,7 +25,6 @@ final class WidgetLayout {
     private static final float WIDE_MAX_HEIGHT_DP = 180f;
     private static final float MIN_WIDTH_FIT_SCALE = 0.70f;
     private static final float MIN_HEIGHT_FIT_SCALE = 0.55f;
-    private static final float LTR_WORD_SPACE_SCALE = 1.75f;
 
     final PrayerWidgetHelper.WidgetTimelineState state;
     final int variant;
@@ -40,7 +36,7 @@ final class WidgetLayout {
     final int horizontalInsetPx, verticalInsetPx, countdownTopPadPx;
     final int countdownMinWidthPx, countdownMinHeightPx;
     final float labelSizePx, targetTimeSizePx, countdownSizePx;
-    final CharSequence displayLabel;
+    final String displayLabel;
     private final boolean fitsBounds;
 
     private static final class Tier {
@@ -83,7 +79,7 @@ final class WidgetLayout {
         int hostWidthPx = Math.max(1, Math.round(dpPx(dm, this.widthDp)));
         int hostHeightPx = Math.max(1, Math.round(dpPx(dm, this.heightDp)));
 
-        CharSequence styledLabel = formatLabel(state);
+        String styledLabel = state.label == null ? "" : state.label;
 
         if (!state.valid) {
             int hInsetPx = Math.round(dpPx(dm, this.widthDp < 140f ? 10f : 14f));
@@ -253,20 +249,6 @@ final class WidgetLayout {
 
     boolean fitsWithinBounds() {
         return fitsBounds;
-    }
-
-    static CharSequence formatLabel(PrayerWidgetHelper.WidgetTimelineState state) {
-        String raw = state.label == null ? "" : state.label;
-        if (!state.valid || "rtl".equals(state.presentation.direction) || raw.indexOf(' ') < 0) {
-            return raw;
-        }
-        SpannableString styled = new SpannableString(raw);
-        for (int i = 0; i < raw.length(); i++) {
-            if (raw.charAt(i) == ' ') {
-                styled.setSpan(new ScaleXSpan(LTR_WORD_SPACE_SCALE), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
-        return styled;
     }
 
     private boolean fitsTier(Tier tier, CharSequence styledLabel, String[] samples, Typeface boldTf,
