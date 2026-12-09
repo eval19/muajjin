@@ -81,13 +81,23 @@ describe('dated religious windows', () => {
     expect(day.prohibitedTimes[2].startTimestamp).toBe(day.instants.maghrib.getTime() - 15 * 60_000);
   });
   test('post-midnight Isha Jama’ah belongs to the actual overnight prayer', () => {
-    const local = { ...settings, latitude: 40.7, longitude: -74, jamaahTimes: { Isha: '00:30' } };
-    const day = derivePrayerDay(date, local);
+    const local = { ...settings, jamaahTimes: { Isha: '00:30' } };
+    const overnightInstants = (dayStart: Date) => ({
+      fajr: new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate(), 5, 15),
+      sunrise: new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate(), 6, 30),
+      dhuhr: new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate(), 12, 30),
+      asr: new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate(), 16, 0),
+      maghrib: new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate(), 18, 45),
+      isha: new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate(), 20, 30),
+    });
+    const day = derivePrayerDay(date, local, undefined, overnightInstants);
     const isha = day.prayers.find((prayer) => prayer.id === 'isha')!;
     const jamaah = new Date(isha.jamaahTimestamp!);
+    expect(jamaah.getDate()).toBe(21);
     expect(jamaah.getHours()).toBe(0);
     expect(jamaah.getMinutes()).toBe(30);
     expect(jamaah.getTime()).toBeGreaterThan(isha.startTimestamp!);
+    expect(jamaah.getTime()).toBeLessThan(isha.endTimestamp!);
     expect(getPrayerCountdown(isha, new Date(isha.startTimestamp!)).target).toBe('jamaah');
     expect(getPrayerCountdown(isha, jamaah).target).toBe('end');
   });
