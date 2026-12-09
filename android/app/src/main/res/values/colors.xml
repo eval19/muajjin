@@ -34,4 +34,12 @@
     <color name="w_mizan_flood_calm">@color/w_light_mizan_flood_calm</color>
     <color name="w_mizan_flood_gold">@color/w_light_mizan_flood_gold</color>
     <color name="w_mizan_flood_warm">@color/w_light_mizan_flood_warm</color>
+    <color name="w_mizan_flood_iqama">@color/w_light_mizan_flood_iqama</color>
+    <color name="w_iqama_text">@color/w_light_iqama_text</color>
+    <color name="w_iqama_text_warm">@color/w_light_iqama_text_warm</color>
+    <color name="w_iqama_label_gold">@color/w_light_iqama_label_gold</color>
+    <color name="w_iqama_label_warm">@color/w_light_iqama_label_warm</color>
+    <color name="w_iqama_now_hero">@color/w_light_iqama_now_hero</color>
+    <color name="w_iqama_border">@color/w_light_iqama_border</color>
+    <color name="w_iqama_glow">@color/w_light_iqama_glow</color>
 </resources>

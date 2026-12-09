@@ -285,4 +285,109 @@ public class PrayerTimelineTest {
         assertArrayEquals(new String[]{"isha", "fajr", "sunrise", "dhuhr"}, up.ids);
         assertArrayEquals(new long[]{today.isha, tomorrow.fajr, tomorrow.sunrise, tomorrow.dhuhr}, up.timestamps);
     }
+    @Test
+    public void iqamaGapPhaseRunsBetweenAdhanAndIqamaWithoutWarmUrgencyThenHandsOffCleanly() {
+        PrayerSchedule sched = schedule();
+        PrayerSchedule.Day day = sched.days()[5]; // 2026-10-18 (Sunday)
+        NativePresentation.IqamaConfig iqama = NativePresentation.IqamaConfig.gaps(true, 25, 20, 20, 10, 20);
+
+        // Before Maghrib Adhan: unchanged Adhan phase
+        PrayerTimeline before = PrayerTimeline.at(sched, day.maghrib - 60_000L, UTC, iqama);
+        assertFalse(before.iqamaPhase);
+        assertEquals("maghrib", before.nextId);
+        assertEquals(day.maghrib, before.target);
+
+        // At Maghrib Adhan: enters 10-minute Iqama phase, calm (warm=false)
+        PrayerTimeline atAdhan = PrayerTimeline.at(sched, day.maghrib, UTC, iqama);
+        assertTrue(atAdhan.iqamaPhase);
+        assertFalse(atAdhan.warm);
+        assertEquals("maghrib", atAdhan.currentId);
+        assertEquals("maghrib", atAdhan.nextId);
+        assertEquals(day.maghrib, atAdhan.start);
+        assertEquals(day.maghrib + 10 * 60_000L, atAdhan.target);
+        long cosmetic = atAdhan.cosmeticTrigger();
+        assertEquals("10-minute Iqama schedules 90s non-wakeup progress refresh",
+                day.maghrib + PrayerTimeline.IQAMA_COSMETIC_MIN_INTERVAL_MS, cosmetic);
+        assertFalse(atAdhan.isWarmBoundaryTrigger(cosmetic));
+
+        // 20-minute Isha gap steps at 2.5 min (gap / 8, bounded between 90s and 3m)
+        PrayerTimeline ishaAdhan = PrayerTimeline.at(sched, day.isha, UTC, iqama);
+        assertEquals("20-minute Iqama schedules 2.5m non-wakeup progress refresh",
+                day.isha + 150_000L, ishaAdhan.cosmeticTrigger());
+
+        // Exactly at Iqama time: enters 1-minute "Iqama NOW" hold (no countdown/cosmetic alarms)
+        long iqamaAt = day.maghrib + 10 * 60_000L;
+        PrayerTimeline atIqamaNow = PrayerTimeline.at(sched, iqamaAt, UTC, iqama);
+        assertFalse(atIqamaNow.iqamaPhase);
+        assertTrue("Iqama time enters 1-minute NOW hold", atIqamaNow.iqamaNowPhase);
+        assertFalse(atIqamaNow.warm);
+        assertEquals("maghrib", atIqamaNow.currentId);
+        assertEquals("maghrib", atIqamaNow.nextId);
+        assertEquals(iqamaAt, atIqamaNow.start);
+        assertEquals(iqamaAt + PrayerTimeline.IQAMA_NOW_DURATION_MS, atIqamaNow.target);
+        assertEquals("1-minute NOW hold schedules zero cosmetic progress refreshes", 0L, atIqamaNow.cosmeticTrigger());
+
+        // Still inside 1-minute NOW hold at +59s
+        PrayerTimeline atIqamaNowEnd = PrayerTimeline.at(sched, iqamaAt + 59_000L, UTC, iqama);
+        assertTrue(atIqamaNowEnd.iqamaNowPhase);
+
+        // Exactly 1 minute after Iqama: hands off cleanly back to next prayer (Isha Adhan)
+        PrayerTimeline afterIqamaNow = PrayerTimeline.at(sched, iqamaAt + PrayerTimeline.IQAMA_NOW_DURATION_MS, UTC, iqama);
+        assertFalse(afterIqamaNow.iqamaPhase);
+        assertFalse(afterIqamaNow.iqamaNowPhase);
+        assertEquals("maghrib", afterIqamaNow.currentId);
+        assertEquals("isha", afterIqamaNow.nextId);
+        assertEquals(day.isha, afterIqamaNow.target);
+    }
+    @Test
+    public void iqamaSkipsFridayDhuhrByDefaultAndSupportsPostMidnightIsha() {
+        PrayerSchedule sched = schedule();
+        PrayerSchedule.Day friday = sched.days()[3]; // 2026-10-16 (Friday)
+        NativePresentation.IqamaConfig skipOn = NativePresentation.IqamaConfig.gaps(true, 25, 20, 20, 10, 20);
+        PrayerTimeline fridayDhuhr = PrayerTimeline.at(sched, friday.dhuhr + 60_000L, UTC, skipOn);
+        assertFalse("Friday Dhuhr skips Iqama when skipFridayDhuhr=true", fridayDhuhr.iqamaPhase);
+        assertEquals("asr", fridayDhuhr.nextId);
+
+        NativePresentation.IqamaConfig skipOff = NativePresentation.IqamaConfig.gaps(false, 25, 20, 20, 10, 20);
+        PrayerTimeline fridayDhuhrIncluded = PrayerTimeline.at(sched, friday.dhuhr + 60_000L, UTC, skipOff);
+        assertTrue("Friday Dhuhr enters Iqama when skipFridayDhuhr=false", fridayDhuhrIncluded.iqamaPhase);
+        assertEquals(friday.dhuhr + 20 * 60_000L, fridayDhuhrIncluded.target);
+
+        // Null/empty iqama matches 3-arg PrayerTimeline.at identically
+        PrayerTimeline plain = PrayerTimeline.at(sched, friday.maghrib + 60_000L, UTC);
+        PrayerTimeline withNull = PrayerTimeline.at(sched, friday.maghrib + 60_000L, UTC, null);
+        assertEquals(plain.target, withNull.target);
+        assertEquals(plain.iqamaPhase, withNull.iqamaPhase);
+    }
+    @Test
+    public void iqamaFixedClockSupportsOvernightIshaAndRejectsOutOfWindowTimes() {
+        PrayerSchedule sched = schedule();
+        PrayerSchedule.Day day = sched.days()[5]; // 2026-10-18 (Sunday)
+        // Fajr fixed 12:00 (after sunrise -> rejected); Asr fixed 15:30 (valid); Isha fixed 00:30 (crosses midnight -> valid)
+        int[] modes = {
+            NativePresentation.IqamaConfig.MODE_FIXED,
+            NativePresentation.IqamaConfig.MODE_OFF,
+            NativePresentation.IqamaConfig.MODE_FIXED,
+            NativePresentation.IqamaConfig.MODE_OFF,
+            NativePresentation.IqamaConfig.MODE_FIXED
+        };
+        int[] gaps = {0, 0, 0, 0, 0};
+        int[] hours = {12, 0, 15, 0, 0};
+        int[] mins = {0, 0, 30, 0, 30};
+        NativePresentation.IqamaConfig cfg = new NativePresentation.IqamaConfig(true, modes, gaps, hours, mins);
+
+        assertEquals("Fajr fixed clock after sunrise is ignored",
+                0L, cfg.resolve(0, day.fajr, day.sunrise, UTC));
+
+        PrayerTimeline asrIqama = PrayerTimeline.at(sched, day.asr + 5 * 60_000L, UTC, cfg);
+        assertTrue(asrIqama.iqamaPhase);
+        assertEquals(day.asr + 30 * 60_000L, asrIqama.target);
+
+        // Post-midnight Isha (00:15 UTC on 2026-10-18, between previousIsha 20:00 and fajr 05:00)
+        long afterMidnight = day.fajr - 4 * 3600_000L - 45 * 60_000L; // 00:15
+        PrayerTimeline overnight = PrayerTimeline.at(sched, afterMidnight, UTC, cfg);
+        assertTrue("Post-midnight Isha resolves overnight fixed Iqama at 00:30", overnight.iqamaPhase);
+        assertEquals("isha", overnight.currentId);
+        assertEquals(afterMidnight + 15 * 60_000L, overnight.target);
+    }
 }

@@ -4,7 +4,6 @@
     android:id="@+id/widget_strip_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:clipToOutline="true"
     android:layoutDirection="inherit"
     android:textDirection="inherit">
 
@@ -43,13 +42,38 @@
                 android:src="@drawable/widget_dot_warm"
                 android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/tv_strip_label"
-                style="@style/WidgetText.Label"
+            <LinearLayout
+                android:id="@+id/widget_label_group"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:importantForAccessibility="no" />
+                android:gravity="start|center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tv_strip_label"
+                    style="@style/WidgetText.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/tv_strip_label_accent"
+                    style="@style/WidgetText.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no"
+                    android:textColor="@color/w_iqama_text"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/tv_strip_label_suffix"
+                    style="@style/WidgetText.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tv_strip_target_time"
@@ -67,5 +91,15 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:paddingTop="@dimen/w_gap_label" />
+
+        <TextView
+            android:id="@+id/tv_strip_now_hero"
+            style="@style/WidgetText.CountdownSmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/w_gap_label"
+            android:textColor="@color/w_iqama_now_hero"
+            android:textDirection="inherit"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

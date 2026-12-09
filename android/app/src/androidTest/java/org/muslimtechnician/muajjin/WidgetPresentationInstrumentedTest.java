@@ -22,6 +22,7 @@ import android.text.StaticLayout;
 import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 import android.text.format.DateUtils;
+import android.text.style.ForegroundColorSpan;
 import android.text.style.ScaleXSpan;
 import android.view.View;
 import android.view.ViewGroup;
@@ -797,6 +798,7 @@ public class WidgetPresentationInstrumentedTest {
             labels.put("now", "الآن"); labels.put("current", "الصلاة الحالية");
             labels.put("next", "الصلاة القادمة"); labels.put("in", "بعد"); labels.put("at", "عند");
             labels.put("startsIn", "يبدأ بعد");
+            labels.put("iqama", "إقامة");
             labels.put("am", "ص"); labels.put("pm", "م");
             labels.put("remainingHours", "{{hours}} س {{minutes}} د");
             labels.put("remainingMinutes", "{{minutes}} د");
@@ -811,6 +813,7 @@ public class WidgetPresentationInstrumentedTest {
             for (int i = 0; i < PRAYERS.length; i++) labels.put(PRAYERS[i], names[i]);
             labels.put("now", "এখন"); labels.put("current", "বর্তমান সালাত");
             labels.put("in", "বাকি"); labels.put("at", "সময়");
+            labels.put("iqama", "ইকামত");
             labels.put("am", "পূর্বাহ্ণ"); labels.put("pm", "অপরাহ্ণ");
             labels.put("recovery", "নামাজের সেটিংস ফেরাতে মুয়াজ্জিন খুলুন");
         }
@@ -995,7 +998,7 @@ public class WidgetPresentationInstrumentedTest {
         Context expectedCtx = themed(nightMode);
         PrayerWidgetHelper.WidgetTimelineState s = rendered.state;
         PrayerWidgetHelper.HeaderTone tone = PrayerWidgetHelper.headerTone(s);
-        boolean compactRadius = rendered.profile.height > 0f && rendered.profile.height <= 76f;
+        boolean compactRadius = rendered.profile.height > 0f && rendered.profile.height <= 68f;
         boolean rtl = "rtl".equals(s.presentation.direction);
 
         if (s.progressStage == WidgetProgress.UNAVAILABLE) {
@@ -1032,18 +1035,25 @@ public class WidgetPresentationInstrumentedTest {
 
         int[] fx = WidgetMizanBackdrop.floodAndSurfaceSampleX(
             expectedCtx, rendered.profile.width, rendered.profile.height, compactRadius, s.progress, rtl);
-        if (s.progress >= 100 && s.progress <= 900) {
+        if (s.progress >= 200 && s.progress <= 820) {
             assertEquals("Mizan flood matches HeaderTone " + tone + " rtl=" + rtl,
                 expectedCtx.getColor(floodColorRes), bmp.getPixel(fx[0], fx[2]));
             assertEquals("Mizan unfilled surface matches HeaderTone " + tone + " rtl=" + rtl,
                 expectedCtx.getColor(surfaceColorRes), bmp.getPixel(fx[1], fx[2]));
         }
 
+        float capEm = WidgetMizanBackdrop.capEmergence(
+            expectedCtx, rendered.profile.width, rendered.profile.height, compactRadius, s.progress, rtl);
         int[] capPt = WidgetMizanBackdrop.capSamplePoint(
             expectedCtx, rendered.profile.width, rendered.profile.height, compactRadius, s.progress, rtl);
         int expectedCap = expectedFill(expectedCtx, s);
-        assertChannelDelta("Mizan meridian cap matches OKLab sample at progress " + s.progress,
-            expectedCap, bmp.getPixel(capPt[0], capPt[1]), 1);
+        if (capEm >= 0.99f) {
+            assertChannelDelta("Mizan meridian cap matches OKLab sample at progress " + s.progress,
+                expectedCap, bmp.getPixel(capPt[0], capPt[1]), 1);
+        } else if (capEm <= 0.01f) {
+            assertNotEquals("Corner-faded meridian hides harsh cap at progress " + s.progress,
+                expectedCap, bmp.getPixel(capPt[0], capPt[1]));
+        }
     }
 
     private static int expectedFill(Context context, PrayerWidgetHelper.WidgetTimelineState state) {
@@ -1167,24 +1177,84 @@ public class WidgetPresentationInstrumentedTest {
                                 : day.dhuhr + Math.round((day.asr - day.dhuhr) * (anchor / 11.0));
                             Rendered rendered = render(NORMAL[0], context,
                                 stateAt(context, now, "en"));
-                            assertMizanCapFill(rendered, night, anchors[anchor], 1);
+                            float capEm = WidgetMizanBackdrop.capEmergence(
+                                context, NORMAL[0].width, NORMAL[0].height, false, rendered.state.progress, false);
+                            if (capEm >= 0.99f) {
+                                assertMizanCapFill(rendered, night, anchors[anchor], 1);
+                            } else if (capEm <= 0.01f) {
+                                Bitmap bmp = ((BitmapDrawable) ((ImageView) rendered.root.findViewById(BACKDROPS[0])).getDrawable()).getBitmap();
+                                int[] pt = WidgetMizanBackdrop.capSamplePoint(
+                                    context, NORMAL[0].width, NORMAL[0].height, false, rendered.state.progress, false);
+                                assertNotEquals("Anchor " + anchor + " fades cap smoothly inside corner",
+                                    anchors[anchor], bmp.getPixel(pt[0], pt[1]));
+                            }
                             if (capture) capture(rendered,
                                 "progress-" + (night ? "dark" : "light") + "-anchor" + anchor);
                             surface.removeView(rendered.host);
                         }
                         for (int segment = 1; segment <= 10; segment++) {
                             Rendered rendered = renderVariant(context, 0, (segment + 0.5) / 11.0, "en");
-                            assertMizanCapFill(rendered, night, interior[segment], 1);
+                            float capEm = WidgetMizanBackdrop.capEmergence(
+                                context, NORMAL[0].width, NORMAL[0].height, false, rendered.state.progress, false);
+                            if (capEm >= 0.99f) {
+                                assertMizanCapFill(rendered, night, interior[segment], 1);
+                            }
                             if (capture) capture(rendered,
                                 "progress-" + (night ? "dark" : "light") + "-interior" + segment);
                             surface.removeView(rendered.host);
                         }
-                        for (double fraction : new double[]{0, 0.02, 0.5, 0.98}) {
-                            Rendered rendered = renderVariant(context, 0, fraction, "en");
-                            assertMizanCapFill(rendered, night, fraction <= 1.0 / 11
-                                ? anchors[0]
-                                : expectedFill(context, rendered.state), 1);
-                            surface.removeView(rendered.host);
+                        // Verify unified start-and-finish natural corner fade in both LTR and RTL
+                        int surfaceColor = context.getColor(R.color.w_mizan_surface);
+                        int calmFlood = context.getColor(R.color.w_mizan_flood_calm);
+                        int warmFlood = context.getColor(R.color.w_mizan_flood_warm);
+                        for (String lang : new String[]{"en", "ar"}) {
+                            boolean rtl = "ar".equals(lang);
+                            Rendered atStart = renderVariant(context, 0, 0.0, lang);
+                            Bitmap startBmp = ((BitmapDrawable) ((ImageView) atStart.root.findViewById(BACKDROPS[0])).getDrawable()).getBitmap();
+                            assertEquals("0% start has zero corner cap emergence (" + lang + ")", 0f,
+                                WidgetMizanBackdrop.capEmergence(context, NORMAL[0].width, NORMAL[0].height, false, 0, rtl), 0.001f);
+                            assertEquals("0% start stays pure unfilled surface (" + lang + ")", surfaceColor,
+                                startBmp.getPixel(startBmp.getWidth() / 2, startBmp.getHeight() / 2));
+                            if (capture) capture(atStart, "corner-start-0-" + lang + "-" + (night ? "dark" : "light"));
+                            surface.removeView(atStart.host);
+
+                            Rendered early = renderVariant(context, 0, 0.05, lang);
+                            Bitmap earlyBmp = ((BitmapDrawable) ((ImageView) early.root.findViewById(BACKDROPS[0])).getDrawable()).getBitmap();
+                            assertEquals("5% early start keeps caps hidden inside curve (" + lang + ")", 0f,
+                                WidgetMizanBackdrop.capEmergence(context, NORMAL[0].width, NORMAL[0].height, false, early.state.progress, rtl), 0.001f);
+                            int farX = rtl ? earlyBmp.getWidth() / 4 : (earlyBmp.getWidth() * 3) / 4;
+                            assertEquals("5% far side stays pure surface (" + lang + ")", surfaceColor,
+                                earlyBmp.getPixel(farX, earlyBmp.getHeight() / 2));
+                            if (capture) capture(early, "corner-start-5-" + lang + "-" + (night ? "dark" : "light"));
+                            surface.removeView(early.host);
+
+                            Rendered emerging = renderVariant(context, 0, 0.14, lang);
+                            if (capture) capture(emerging, "corner-emerge-14-" + lang + "-" + (night ? "dark" : "light"));
+                            surface.removeView(emerging.host);
+
+                            Rendered mid = renderVariant(context, 0, 0.50, lang);
+                            assertMizanCapFill(mid, night, expectedFill(context, mid.state), 1);
+                            Bitmap midBmp = ((BitmapDrawable) ((ImageView) mid.root.findViewById(BACKDROPS[0])).getDrawable()).getBitmap();
+                            int midFloodX = rtl ? (midBmp.getWidth() * 3) / 4 : midBmp.getWidth() / 4;
+                            assertEquals("50% flood stays crisp (" + lang + ")", calmFlood,
+                                midBmp.getPixel(midFloodX, midBmp.getHeight() / 2));
+                            surface.removeView(mid.host);
+
+                            Rendered nearEnd = renderVariant(context, 0, 0.95, lang);
+                            assertEquals("95% near-finish dissolves caps before corner (" + lang + ")", 0f,
+                                WidgetMizanBackdrop.capEmergence(context, NORMAL[0].width, NORMAL[0].height, false, nearEnd.state.progress, rtl), 0.001f);
+                            if (capture) capture(nearEnd, "corner-finish-95-" + lang + "-" + (night ? "dark" : "light"));
+                            surface.removeView(nearEnd.host);
+
+                            Rendered atFinish = renderVariant(context, 0, 0.995, lang);
+                            Bitmap finishBmp = ((BitmapDrawable) ((ImageView) atFinish.root.findViewById(BACKDROPS[0])).getDrawable()).getBitmap();
+                            assertEquals("99.5% finish keeps caps dissolved (" + lang + ")", 0f,
+                                WidgetMizanBackdrop.capEmergence(context, NORMAL[0].width, NORMAL[0].height, false, atFinish.state.progress, rtl), 0.001f);
+                            int endEdgeX = rtl ? Math.max(8, finishBmp.getWidth() / 16) : Math.min(finishBmp.getWidth() - 9, (finishBmp.getWidth() * 15) / 16);
+                            assertChannelDelta("99.5% finish smoothly completes flood into end edge (" + lang + ")",
+                                warmFlood, finishBmp.getPixel(endEdgeX, finishBmp.getHeight() / 2), 6);
+                            if (capture) capture(atFinish, "corner-finish-99-" + lang + "-" + (night ? "dark" : "light"));
+                            surface.removeView(atFinish.host);
                         }
                         for (String language : new String[]{"en", "ar"}) {
                             Rendered rendered = renderVariant(context, 0, 6.5 / 11.0, language);
@@ -1225,6 +1295,58 @@ public class WidgetPresentationInstrumentedTest {
                     }
                     surface.removeView(lightRender.host);
                     surface.removeView(darkRender.host);
+
+                    // P0 regression guard: API 31+ system-theme Iqama gold accent must swap
+                    // instantaneously on host Dark/Light switch without rebuilding RemoteViews.
+                    NativePresentation.IqamaConfig iqamaCfg = NativePresentation.IqamaConfig.gaps(true, 25, 20, 20, 10, 20);
+                    long iqamaNow = day.isha + 7 * 60000L;
+                    PrayerTimeline iqamaTimeline = PrayerTimeline.at(schedule, iqamaNow, zone, iqamaCfg);
+                    org.json.JSONObject sysPresJson = presentation("en", "midday").json();
+                    sysPresJson.put("theme", "system");
+                    sysPresJson.put("iqama", iqamaCfg.json());
+                    NativePresentation sysIqamaPres = NativePresentation.parse(sysPresJson);
+                    PrayerWidgetHelper.WidgetTimelineState iqamaState = new PrayerWidgetHelper.WidgetTimelineState(
+                        light, sysIqamaPres, iqamaTimeline, iqamaNow,
+                        schedule.localEvents(iqamaNow, zone, iqamaTimeline.day),
+                        light.getResources().getConfiguration().getLocales().get(0));
+                    RemoteViews iqamaRemote = PrayerWidgetHelper.createWidgetViews(light, iqamaState, 0, 160, 96);
+                    Rendered iqamaLight = renderRemote(iqamaRemote, light, iqamaState);
+                    Rendered iqamaDark = renderRemote(iqamaRemote, dark, iqamaState);
+                    try {
+                        TextView accentLight = iqamaLight.root.findViewById(R.id.tv_strip_label_accent);
+                        TextView accentDark = iqamaDark.root.findViewById(R.id.tv_strip_label_accent);
+                        assertEquals("System-theme Iqama word resolves light gold without re-dispatch",
+                            light.getColor(R.color.w_light_iqama_text), accentLight.getCurrentTextColor());
+                        assertEquals("System-theme Iqama word resolves dark gold without re-dispatch",
+                            dark.getColor(R.color.w_dark_iqama_text), accentDark.getCurrentTextColor());
+                        TextView prefixLight = iqamaLight.root.findViewById(R.id.tv_strip_label);
+                        TextView prefixDark = iqamaDark.root.findViewById(R.id.tv_strip_label);
+                        assertEquals(light.getColor(R.color.w_light_accent), prefixLight.getCurrentTextColor());
+                        assertEquals(dark.getColor(R.color.w_dark_accent), prefixDark.getCurrentTextColor());
+                    } finally {
+                        surface.removeView(iqamaLight.host);
+                        surface.removeView(iqamaDark.host);
+                    }
+
+                    // Also verify API 31+ system-theme IQAMA_NOW hero swaps Light <-> Dark gold without re-dispatch.
+                    long iqamaNowHit = day.isha + 20 * 60000L + 15000L;
+                    PrayerTimeline nowTl = PrayerTimeline.at(schedule, iqamaNowHit, zone, iqamaCfg);
+                    PrayerWidgetHelper.WidgetTimelineState nowState = new PrayerWidgetHelper.WidgetTimelineState(
+                        light, sysIqamaPres, nowTl, iqamaNowHit,
+                        schedule.localEvents(iqamaNowHit, zone, nowTl.day),
+                        light.getResources().getConfiguration().getLocales().get(0));
+                    RemoteViews nowRemote = PrayerWidgetHelper.createWidgetViews(light, nowState, 0, 160, 96);
+                    Rendered nowLight = renderRemote(nowRemote, light, nowState);
+                    Rendered nowDark = renderRemote(nowRemote, dark, nowState);
+                    try {
+                        TextView heroLight = nowLight.root.findViewById(R.id.tv_strip_now_hero);
+                        TextView heroDark = nowDark.root.findViewById(R.id.tv_strip_now_hero);
+                        assertEquals(light.getColor(R.color.w_light_iqama_now_hero), heroLight.getCurrentTextColor());
+                        assertEquals(dark.getColor(R.color.w_dark_iqama_now_hero), heroDark.getCurrentTextColor());
+                    } finally {
+                        surface.removeView(nowLight.host);
+                        surface.removeView(nowDark.host);
+                    }
                 } catch (Throwable error) {
                     record("progress-theme", error);
                 }
@@ -1245,21 +1367,37 @@ public class WidgetPresentationInstrumentedTest {
                     int urgentColor = expectedFill(context, urgent);
                     assertChannelDelta("Near-target cap", LIGHT_PALETTE[11], urgentColor, 12);
                     Rendered rendered = render(NORMAL[0], context, urgent);
-                    assertMizanCapFill(rendered, false, urgentColor, 0);
+                    Bitmap urgentBmp = ((BitmapDrawable) ((ImageView) rendered.root.findViewById(BACKDROPS[0])).getDrawable()).getBitmap();
+                    assertEquals("Urgent finish hides corner cap smoothly", 0f,
+                        WidgetMizanBackdrop.capEmergence(context, NORMAL[0].width, NORMAL[0].height, false, urgent.progress, false), 0.001f);
+                    assertEquals("Urgent finish fills card in warm flood",
+                        context.getColor(R.color.w_mizan_flood_warm),
+                        urgentBmp.getPixel(urgentBmp.getWidth() / 2, urgentBmp.getHeight() / 2));
                     assertEquals(View.VISIBLE, rendered.root.findViewById(R.id.iv_strip_dot).getVisibility());
 
                     PrayerWidgetHelper.WidgetTimelineState fresh = fractionState(context, 0.05, "en");
-                    int freshColor = expectedFill(context, fresh);
-                    Rendered other = render(NORMAL[0], context, fresh);
-                    assertMizanCapFill(other, false, freshColor, 0);
+                    RemoteViews nextStart = PrayerWidgetHelper.createWidgetViews(context, fresh, 0, 160, 96);
+                    assertEquals("Reapply needs the same composition", rendered.layoutId, nextStart.getLayoutId());
+                    nextStart.reapply(context, rendered.root);
+                    layoutHost(rendered.host, context, rendered.profile);
+                    Bitmap freshBmp = ((BitmapDrawable) ((ImageView) rendered.root.findViewById(BACKDROPS[0])).getDrawable()).getBitmap();
+                    assertEquals("Fresh 5% resets warm flood to clean surface on far side",
+                        context.getColor(R.color.w_mizan_surface),
+                        freshBmp.getPixel((freshBmp.getWidth() * 3) / 4, freshBmp.getHeight() / 2));
+                    assertEquals(View.GONE, rendered.root.findViewById(R.id.iv_strip_dot).getVisibility());
 
-                    RemoteViews next = PrayerWidgetHelper.createWidgetViews(context, fresh, 0, 160, 96);
+                    PrayerWidgetHelper.WidgetTimelineState calmMid = fractionState(context, 0.25, "en");
+                    int calmColor = expectedFill(context, calmMid);
+                    Rendered other = render(NORMAL[0], context, calmMid);
+                    assertMizanCapFill(other, false, calmColor, 0);
+
+                    RemoteViews next = PrayerWidgetHelper.createWidgetViews(context, calmMid, 0, 160, 96);
                     assertEquals("Reapply needs the same composition", rendered.layoutId, next.getLayoutId());
                     next.reapply(context, rendered.root);
                     layoutHost(rendered.host, context, rendered.profile);
                     Rendered rebound = new Rendered(context, rendered.profile, rendered.host,
-                        rendered.root, fresh, next.getLayoutId());
-                    assertMizanCapFill(rebound, false, freshColor, 0);
+                        rendered.root, calmMid, next.getLayoutId());
+                    assertMizanCapFill(rebound, false, calmColor, 0);
                     assertEquals(View.GONE, rendered.root.findViewById(R.id.iv_strip_dot).getVisibility());
 
                     PrayerWidgetHelper.WidgetTimelineState invalid = state(context, "en", "invalid");
@@ -1402,7 +1540,7 @@ public class WidgetPresentationInstrumentedTest {
         Bitmap bmp = ((BitmapDrawable) backdrop.getDrawable()).getBitmap();
         int y = bmp.getHeight() / 2;
         assertEquals(tag + ": actual Mizan flood color",
-            night ? 0xFF1A342B : 0xFFE5F3EC, bmp.getPixel(bmp.getWidth() / 4, y));
+            night ? 0xFF1D3C31 : 0xFFCCF5E3, bmp.getPixel(bmp.getWidth() / 4, y));
         assertEquals(tag + ": actual Mizan surface color",
             night ? 0xFF141A17 : 0xFFFCFDFC, bmp.getPixel((bmp.getWidth() * 3) / 4, y));
 
@@ -1560,7 +1698,7 @@ public class WidgetPresentationInstrumentedTest {
         assertTrue("Mizan backdrop must hold a BitmapDrawable", d instanceof BitmapDrawable);
         Bitmap bmp = ((BitmapDrawable) d).getBitmap();
         Context expectedCtx = themed(night);
-        boolean compactRadius = rendered.profile.height > 0f && rendered.profile.height <= 76f;
+        boolean compactRadius = rendered.profile.height > 0f && rendered.profile.height <= 68f;
         boolean rtl = "rtl".equals(rendered.state.presentation.direction);
         int[] capPt = WidgetMizanBackdrop.capSamplePoint(
             expectedCtx, rendered.profile.width, rendered.profile.height,
@@ -1985,6 +2123,66 @@ public class WidgetPresentationInstrumentedTest {
                     } finally {
                         surface.removeView(dhuhrLateRender.host);
                     }
+
+                    NativePresentation.IqamaConfig iqamaCfg = NativePresentation.IqamaConfig.gaps(true, 25, 20, 20, 10, 20);
+                    long iqamaNow = day.isha + 7 * 60000L;
+                    PrayerTimeline iqamaTimeline = PrayerTimeline.at(schedule, iqamaNow, zone, iqamaCfg);
+                    assertNotNull("Iqama phase resolves inside Isha -> Iqama gap", iqamaTimeline);
+                    assertTrue(iqamaTimeline.iqamaPhase);
+                    assertFalse(iqamaTimeline.warm);
+                    for (String lang : new String[]{"en", "ar", "bn"}) {
+                        Context ctx = configured(lang, 1f);
+                        NativePresentation basePres = presentation(lang, "midday");
+                        org.json.JSONObject presJson = basePres.json();
+                        presJson.put("iqama", iqamaCfg.json());
+                        NativePresentation iqamaPres = NativePresentation.parse(presJson);
+                        assertNotNull("Parsed presentation keeps IqamaConfig: " + lang, iqamaPres.iqama);
+                        org.json.JSONObject corruptJson = basePres.json();
+                        corruptJson.put("iqama", "broken");
+                        NativePresentation recoveredPres = NativePresentation.parse(corruptJson);
+                        assertNull("Corrupt iqama field falls back locally: " + lang, recoveredPres.iqama);
+                        PrayerWidgetHelper.WidgetTimelineState iqamaState = new PrayerWidgetHelper.WidgetTimelineState(
+                            ctx, iqamaPres, iqamaTimeline, iqamaNow,
+                            schedule.localEvents(iqamaNow, zone, iqamaTimeline.day),
+                            ctx.getResources().getConfiguration().getLocales().get(0));
+                        String expectedFull = "ar".equals(lang) ? "إقامة العشاء بعد"
+                            : "bn".equals(lang) ? "ইশা ইকামত বাকি" : "Isha Iqama in";
+                        assertEquals("Dot-free Iqama header phrasing: " + lang, expectedFull, iqamaState.label);
+                        for (Profile box : new Profile[]{NORMAL[0], new Profile(0, 144, 74)}) {
+                            Rendered iqamaRender = render(box, ctx, iqamaState);
+                            try {
+                                assertTrue(iqamaState.isIqamaPhase);
+                                assertFalse(iqamaState.isWarm);
+                                assertEquals(PrayerWidgetHelper.HeaderTone.IQAMA, PrayerWidgetHelper.headerTone(iqamaState));
+                                assertEquals("Iqama header has zero status dots: " + lang,
+                                    View.GONE, iqamaRender.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                                TextView prefix = iqamaRender.root.findViewById(R.id.tv_strip_label);
+                                TextView accent = iqamaRender.root.findViewById(R.id.tv_strip_label_accent);
+                                TextView suffix = iqamaRender.root.findViewById(R.id.tv_strip_label_suffix);
+                                assertEquals(View.VISIBLE, accent.getVisibility());
+                                assertEquals(View.VISIBLE, suffix.getVisibility());
+                                assertEquals("Iqama accent uses exact gold token: " + lang,
+                                    ctx.getColor(night ? R.color.w_dark_iqama_text : R.color.w_light_iqama_text),
+                                    accent.getCurrentTextColor());
+                                String combined = ("ar".equals(lang) ? "" : prefix.getText().toString())
+                                    + accent.getText().toString() + suffix.getText().toString();
+                                assertEquals("Combined split header matches expected phrase: " + lang,
+                                    expectedFull, combined);
+                                TextView targetClock = iqamaRender.root.findViewById(R.id.tv_strip_target_time);
+                                if (!"bn".equals(lang) || box.width >= 160f) {
+                                    assertEquals("2x1 Iqama header keeps Iqama clock visible (" + box.name() + "): " + lang,
+                                        View.VISIBLE, targetClock.getVisibility());
+                                }
+                                verifyTextGeometry(iqamaRender.root, iqamaRender.root);
+                                if (capture) {
+                                    String tag = box.width < 150f ? "iqama-144x74-" + lang : "iqama-160x96-" + lang;
+                                    capture(iqamaRender, tag);
+                                }
+                            } finally {
+                                surface.removeView(iqamaRender.host);
+                            }
+                        }
+                    }
                 } catch (Throwable error) {
                     record("mizan-behaviors", error);
                 }
@@ -1996,5 +2194,221 @@ public class WidgetPresentationInstrumentedTest {
             Locale.setDefault(Locale.Category.FORMAT, originalFormat);
         }
         assertTrue("Mizan checks failed:\n" + joinFailures(), failures.isEmpty());
+    }
+
+    @Test public void iqamaBreakUiStressMatrixHoldsAcrossBoundsScriptsScalesAndReapply() throws Exception {
+        target = instrumentation.getTargetContext();
+        assertTrue("Only the disposable debug application may host synthetic widgets",
+            target.getPackageName().endsWith(".debug"));
+        capture = Boolean.parseBoolean(
+            InstrumentationRegistry.getArguments().getString("captureWidgetDesign", "false"));
+        prepareSchedule(Calendar.OCTOBER, 13);
+        Locale originalLocale = Locale.getDefault();
+        Locale originalDisplay = Locale.getDefault(Locale.Category.DISPLAY);
+        Locale originalFormat = Locale.getDefault(Locale.Category.FORMAT);
+        openHost();
+        try {
+            instrumentation.runOnMainSync(() -> {
+                try {
+                    boolean night = (target.getResources().getConfiguration().uiMode
+                        & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+                    NativePresentation.IqamaConfig iqamaCfg = NativePresentation.IqamaConfig.gaps(true, 25, 20, 20, 10, 20);
+
+                    // 1. Longest prayer name (Maghrib) across realistic OEM, tight, and wide bounds in EN/AR/BN.
+                    long maghribMid = day.maghrib + 5 * 60000L;
+                    PrayerTimeline maghribTimeline = PrayerTimeline.at(schedule, maghribMid, zone, iqamaCfg);
+                    Profile[] bounds = {
+                        new Profile(0, 160, 96),
+                        new Profile(0, 144, 74),
+                        new Profile(0, 264, 104),
+                        new Profile(0, 120, 88),
+                        new Profile(0, 128, 64)
+                    };
+                    for (String lang : new String[]{"en", "ar", "bn"}) {
+                        Context ctx = configured(lang, 1f);
+                        org.json.JSONObject pj = presentation(lang, "midday").json();
+                        pj.put("iqama", iqamaCfg.json());
+                        NativePresentation pres = NativePresentation.parse(pj);
+                        PrayerWidgetHelper.WidgetTimelineState st = new PrayerWidgetHelper.WidgetTimelineState(
+                            ctx, pres, maghribTimeline, maghribMid,
+                            schedule.localEvents(maghribMid, zone, maghribTimeline.day),
+                            ctx.getResources().getConfiguration().getLocales().get(0));
+                        for (Profile box : bounds) {
+                            Rendered r = render(box, ctx, st);
+                            try {
+                                assertEquals(View.GONE, r.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                                if (box.width >= 220f || (!"bn".equals(lang) && box.width >= 140f)) {
+                                    assertEquals("Maghrib Iqama clock stays visible on " + box.name() + " " + lang,
+                                        View.VISIBLE, r.root.findViewById(R.id.tv_strip_target_time).getVisibility());
+                                } else if (box.width < 136f) {
+                                    assertEquals("Tight host hides target clock to protect countdown: " + box.name(),
+                                        View.GONE, r.root.findViewById(R.id.tv_strip_target_time).getVisibility());
+                                }
+                                verifyTextGeometry(r.root, r.root);
+                                if (capture && box.width == 144f && "en".equals(lang)) {
+                                    capture(r, "iqama-maghrib-144x74-en");
+                                }
+                            } finally {
+                                surface.removeView(r.host);
+                            }
+                        }
+                    }
+
+                    // 2. Accessibility scales: fontScale=1.3x and widgetLargeText=true (1.2x) without clipping.
+                    long ishaMid = day.isha + 10 * 60000L;
+                    PrayerTimeline ishaMidTl = PrayerTimeline.at(schedule, ishaMid, zone, iqamaCfg);
+                    for (String lang : new String[]{"en", "ar"}) {
+                        Context scaledCtx = configured(lang, 1.3f);
+                        org.json.JSONObject pj = presentation(lang, "midday").json();
+                        pj.put("iqama", iqamaCfg.json());
+                        NativePresentation pres = NativePresentation.parse(pj);
+                        PrayerWidgetHelper.WidgetTimelineState scaledState = new PrayerWidgetHelper.WidgetTimelineState(
+                            scaledCtx, pres, ishaMidTl, ishaMid,
+                            schedule.localEvents(ishaMid, zone, ishaMidTl.day),
+                            scaledCtx.getResources().getConfiguration().getLocales().get(0));
+                        Rendered rScaled = render(NORMAL[0], scaledCtx, scaledState);
+                        try {
+                            verifyTextGeometry(rScaled.root, rScaled.root);
+                        } finally {
+                            surface.removeView(rScaled.host);
+                        }
+
+                        Context normalCtx = configured(lang, 1f);
+                        pj.put("widgetLargeText", true);
+                        NativePresentation largePres = NativePresentation.parse(pj);
+                        PrayerWidgetHelper.WidgetTimelineState largeState = new PrayerWidgetHelper.WidgetTimelineState(
+                            normalCtx, largePres, ishaMidTl, ishaMid,
+                            schedule.localEvents(ishaMid, zone, ishaMidTl.day),
+                            normalCtx.getResources().getConfiguration().getLocales().get(0));
+                        Rendered rLarge = render(NORMAL[0], normalCtx, largeState);
+                        try {
+                            verifyTextGeometry(rLarge.root, rLarge.root);
+                        } finally {
+                            surface.removeView(rLarge.host);
+                        }
+                    }
+
+                    // 3. Early (0% / 10%), Gold (68%), Orange (88%), and 1-minute IQAMA_NOW renders cleanly.
+                    Context enCtx = configured("en", 1f);
+                    org.json.JSONObject enPj = presentation("en", "midday").json();
+                    enPj.put("iqama", iqamaCfg.json());
+                    NativePresentation enPres = NativePresentation.parse(enPj);
+                    for (int min : new int[]{0, 2, 14, 18}) {
+                        long t = day.isha + min * 60000L;
+                        PrayerTimeline tl = PrayerTimeline.at(schedule, t, zone, iqamaCfg);
+                        PrayerWidgetHelper.WidgetTimelineState st = new PrayerWidgetHelper.WidgetTimelineState(
+                            enCtx, enPres, tl, t, schedule.localEvents(t, zone, tl.day),
+                            enCtx.getResources().getConfiguration().getLocales().get(0));
+                        Rendered r = render(NORMAL[0], enCtx, st);
+                        try {
+                            verifyTextGeometry(r.root, r.root);
+                            TextView accent = r.root.findViewById(R.id.tv_strip_label_accent);
+                            if (min == 18) {
+                                assertEquals("Late orange Iqama uses warm high-contrast Iqama accent",
+                                    enCtx.getColor(night ? R.color.w_dark_iqama_text_warm : R.color.w_light_iqama_text_warm),
+                                    accent.getCurrentTextColor());
+                            }
+                            if (capture) {
+                                if (min == 2) capture(r, "iqama-early-160x96-en");
+                                if (min == 14) capture(r, "iqama-gold-160x96-en");
+                                if (min == 18) capture(r, "iqama-orange-160x96-en");
+                            }
+                        } finally {
+                            surface.removeView(r.host);
+                        }
+                    }
+
+                    // 3b. 1-minute IQAMA_NOW state replaces countdown with localized NOW across EN/AR/BN.
+                    long iqamaNowTs = day.isha + 20 * 60000L + 15000L;
+                    PrayerTimeline iqamaNowTl = PrayerTimeline.at(schedule, iqamaNowTs, zone, iqamaCfg);
+                    assertTrue("Inside 1-minute Iqama NOW beat", iqamaNowTl.iqamaNowPhase);
+                    for (String lang : new String[]{"en", "ar", "bn"}) {
+                        Context ctx = configured(lang, 1f);
+                        org.json.JSONObject pj = presentation(lang, "midday").json();
+                        pj.put("iqama", iqamaCfg.json());
+                        NativePresentation pres = NativePresentation.parse(pj);
+                        PrayerWidgetHelper.WidgetTimelineState nowSt = new PrayerWidgetHelper.WidgetTimelineState(
+                            ctx, pres, iqamaNowTl, iqamaNowTs,
+                            schedule.localEvents(iqamaNowTs, zone, iqamaNowTl.day),
+                            ctx.getResources().getConfiguration().getLocales().get(0));
+                        Rendered rNow = render(NORMAL[0], ctx, nowSt);
+                        try {
+                            assertEquals(PrayerWidgetHelper.HeaderTone.IQAMA_NOW, PrayerWidgetHelper.headerTone(nowSt));
+                            assertEquals(View.GONE, rNow.root.findViewById(R.id.tv_strip_countdown).getVisibility());
+                            assertEquals(View.GONE, rNow.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                            TextView nowHero = rNow.root.findViewById(R.id.tv_strip_now_hero);
+                            assertEquals(View.VISIBLE, nowHero.getVisibility());
+                            String expectedNow = "ar".equals(lang) ? "الآن" : "bn".equals(lang) ? "এখন" : "NOW";
+                            assertEquals("Iqama NOW hero text matches locale: " + lang, expectedNow, nowHero.getText().toString());
+                            assertEquals(View.VISIBLE, rNow.root.findViewById(R.id.tv_strip_target_time).getVisibility());
+                            verifyTextGeometry(rNow.root, rNow.root);
+                            if (capture && !"bn".equals(lang)) capture(rNow, "iqama-now-160x96-" + lang);
+                        } finally {
+                            surface.removeView(rNow.host);
+                        }
+                    }
+
+                    // 4. Reapply full journey on the SAME attached view: IQAMA -> IQAMA_NOW -> CALM -> URGENT -> IQAMA.
+                    PrayerWidgetHelper.WidgetTimelineState iqamaSt = new PrayerWidgetHelper.WidgetTimelineState(
+                        enCtx, enPres, ishaMidTl, ishaMid,
+                        schedule.localEvents(ishaMid, zone, ishaMidTl.day),
+                        enCtx.getResources().getConfiguration().getLocales().get(0));
+                    PrayerWidgetHelper.WidgetTimelineState iqamaNowEn = new PrayerWidgetHelper.WidgetTimelineState(
+                        enCtx, enPres, iqamaNowTl, iqamaNowTs,
+                        schedule.localEvents(iqamaNowTs, zone, iqamaNowTl.day),
+                        enCtx.getResources().getConfiguration().getLocales().get(0));
+                    PrayerWidgetHelper.WidgetTimelineState calmSt = state(enCtx, "en", "midday");
+                    PrayerWidgetHelper.WidgetTimelineState urgentSt = state(enCtx, "en", "warm");
+                    Rendered attached = render(NORMAL[0], enCtx, iqamaSt);
+                    try {
+                        assertEquals(View.VISIBLE, attached.root.findViewById(R.id.tv_strip_label_accent).getVisibility());
+                        assertEquals(View.GONE, attached.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                        assertEquals(View.GONE, attached.root.findViewById(R.id.tv_strip_now_hero).getVisibility());
+
+                        PrayerWidgetHelper.createWidgetViews(enCtx, iqamaNowEn, 0, 160, 96).reapply(enCtx, attached.root);
+                        assertEquals("Reapply IQAMA->IQAMA_NOW shows NOW hero",
+                            View.VISIBLE, attached.root.findViewById(R.id.tv_strip_now_hero).getVisibility());
+                        assertEquals("Reapply IQAMA->IQAMA_NOW hides ticking Chronometer",
+                            View.GONE, attached.root.findViewById(R.id.tv_strip_countdown).getVisibility());
+
+                        PrayerWidgetHelper.createWidgetViews(enCtx, calmSt, 0, 160, 96).reapply(enCtx, attached.root);
+                        assertEquals("Reapply IQAMA_NOW->CALM hides NOW hero",
+                            View.GONE, attached.root.findViewById(R.id.tv_strip_now_hero).getVisibility());
+                        assertEquals("Reapply IQAMA_NOW->CALM restores ticking Chronometer",
+                            View.VISIBLE, attached.root.findViewById(R.id.tv_strip_countdown).getVisibility());
+                        assertEquals("Reapply IQAMA_NOW->CALM hides accent span view",
+                            View.GONE, attached.root.findViewById(R.id.tv_strip_label_accent).getVisibility());
+                        assertEquals("Reapply IQAMA_NOW->CALM hides suffix view",
+                            View.GONE, attached.root.findViewById(R.id.tv_strip_label_suffix).getVisibility());
+                        assertEquals(View.GONE, attached.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                        assertEquals(calmSt.label, ((TextView) attached.root.findViewById(R.id.tv_strip_label)).getText().toString());
+
+                        PrayerWidgetHelper.createWidgetViews(enCtx, urgentSt, 0, 160, 96).reapply(enCtx, attached.root);
+                        assertEquals(View.VISIBLE, attached.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                        assertEquals(View.GONE, attached.root.findViewById(R.id.tv_strip_label_accent).getVisibility());
+                        assertEquals(View.GONE, attached.root.findViewById(R.id.tv_strip_now_hero).getVisibility());
+
+                        PrayerWidgetHelper.createWidgetViews(enCtx, iqamaSt, 0, 160, 96).reapply(enCtx, attached.root);
+                        assertEquals("Reapply URGENT->IQAMA hides urgent dot again",
+                            View.GONE, attached.root.findViewById(R.id.iv_strip_dot).getVisibility());
+                        assertEquals("Reapply URGENT->IQAMA restores gold accent",
+                            View.VISIBLE, attached.root.findViewById(R.id.tv_strip_label_accent).getVisibility());
+                        assertEquals(enCtx.getColor(night ? R.color.w_dark_iqama_text : R.color.w_light_iqama_text),
+                            ((TextView) attached.root.findViewById(R.id.tv_strip_label_accent)).getCurrentTextColor());
+                        assertEquals(View.VISIBLE, attached.root.findViewById(R.id.tv_strip_target_time).getVisibility());
+                    } finally {
+                        surface.removeView(attached.host);
+                    }
+                } catch (Throwable error) {
+                    record("iqama-break-ui", error);
+                }
+            });
+        } finally {
+            closeHost();
+            Locale.setDefault(originalLocale);
+            Locale.setDefault(Locale.Category.DISPLAY, originalDisplay);
+            Locale.setDefault(Locale.Category.FORMAT, originalFormat);
+        }
+        assertTrue("Iqama break-ui stress checks failed:\n" + joinFailures(), failures.isEmpty());
     }
 }

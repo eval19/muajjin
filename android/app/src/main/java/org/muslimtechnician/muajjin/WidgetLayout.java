@@ -18,13 +18,15 @@ import java.util.Locale;
 final class WidgetLayout {
     static final float LARGE_TEXT_SCALE = 1.2f;
     private static final float ARABIC_INDIC_OPTICAL_SCALE = 1.12f;
-    private static final float MIN_TARGET_TIME_WIDTH_DP = 148f;
+    private static final float MIN_TARGET_TIME_WIDTH_DP = 136f;
+    private static final float COMPACT_RADIUS_MAX_HEIGHT_DP = 68f;
     private static final float WIDE_MIN_WIDTH_DP = 220f;
     private static final float WIDE_MAX_WIDTH_DP = 450f;
     private static final float WIDE_MIN_HEIGHT_DP = 92f;
     private static final float WIDE_MAX_HEIGHT_DP = 180f;
     private static final float MIN_WIDTH_FIT_SCALE = 0.70f;
     private static final float MIN_HEIGHT_FIT_SCALE = 0.55f;
+    private static final float MIN_HEADER_FIT_SCALE = 0.76f;
 
     final PrayerWidgetHelper.WidgetTimelineState state;
     final int variant;
@@ -66,7 +68,7 @@ final class WidgetLayout {
         this.variant = variant;
         this.widthDp = widthDp > 0f ? widthDp : 160f;
         this.heightDp = heightDp > 0f ? heightDp : 96f;
-        this.compactRadius = this.heightDp <= 76f;
+        this.compactRadius = this.heightDp <= COMPACT_RADIUS_MAX_HEIGHT_DP;
 
         Resources res = context.getResources();
         DisplayMetrics dm = res.getDisplayMetrics();
@@ -150,7 +152,7 @@ final class WidgetLayout {
         };
 
         int dotReservePx = state.isWarm ? Math.round(dpPx(dm, 11f)) : 0;
-        int targetMarginPx = Math.round(dpPx(dm, 8f));
+        int targetMarginPx = Math.round(dpPx(dm, 6f));
         float clockReservePx = dpPx(dm, 2f);
 
         Tier selected = null;
@@ -221,12 +223,45 @@ final class WidgetLayout {
 
         boolean canShowTarget = state.nextTime != null && !state.nextTime.isEmpty()
                 && this.widthDp >= MIN_TARGET_TIME_WIDTH_DP;
+        float splitSafetyPx = (state.isIqamaPhase || state.isIqamaNowPhase) ? dpPx(dm, 3f) : 0f;
         if (canShowTarget) {
             TextPaint tPaint = textPaint(regularTf, resolvedTargetPx, dm, state.numericLocale, true);
-            float labelW = dotReservePx + Layout.getDesiredWidth(styledLabel, lPaint);
+            float rawLabelW = Layout.getDesiredWidth(styledLabel, lPaint);
             float targetW = Layout.getDesiredWidth(state.nextTime, tPaint);
-            if (labelW + targetMarginPx + targetW + dpPx(dm, 2f) > contentWidthPx) {
-                canShowTarget = false;
+            float reserveW = dotReservePx + targetMarginPx + splitSafetyPx + dpPx(dm, 2f);
+            if (reserveW + rawLabelW + targetW > contentWidthPx) {
+                float availTextW = contentWidthPx - reserveW;
+                float fitRatio = availTextW / Math.max(1f, rawLabelW + targetW);
+                float minLabelPx = spPx(dm, 9.5f);
+                float minTargetPx = spPx(dm, 8.5f);
+                if (fitRatio >= MIN_HEADER_FIT_SCALE) {
+                    float candidateLabelPx = Math.max(minLabelPx, resolvedLabelPx * fitRatio);
+                    float candidateTargetPx = Math.max(minTargetPx,
+                            Math.min(resolvedTargetPx * fitRatio, candidateLabelPx * 0.94f));
+                    lPaint.setTextSize(candidateLabelPx);
+                    tPaint.setTextSize(candidateTargetPx);
+                    float fittedLabelW = Layout.getDesiredWidth(styledLabel, lPaint);
+                    float fittedTargetW = Layout.getDesiredWidth(state.nextTime, tPaint);
+                    if (reserveW + fittedLabelW + fittedTargetW <= contentWidthPx) {
+                        resolvedLabelPx = candidateLabelPx;
+                        resolvedTargetPx = candidateTargetPx;
+                    } else {
+                        lPaint.setTextSize(resolvedLabelPx);
+                        canShowTarget = false;
+                    }
+                } else {
+                    canShowTarget = false;
+                }
+            }
+        }
+        if (!canShowTarget) {
+            float loneReserveW = dotReservePx + splitSafetyPx + dpPx(dm, 1f);
+            float loneLabelW = Layout.getDesiredWidth(styledLabel, lPaint);
+            if (loneReserveW + loneLabelW > contentWidthPx) {
+                float ratio = Math.max(MIN_WIDTH_FIT_SCALE,
+                        Math.max(1f, contentWidthPx - loneReserveW) / Math.max(1f, loneLabelW));
+                resolvedLabelPx = Math.max(spPx(dm, 9f), resolvedLabelPx * ratio);
+                lPaint.setTextSize(resolvedLabelPx);
             }
         }
 
@@ -271,6 +306,9 @@ final class WidgetLayout {
     }
 
     private static String[] countdownSamples(PrayerWidgetHelper.WidgetTimelineState state, NumberFormat numbers) {
+        if (state.isIqamaNowPhase && state.nowHeroText != null && !state.nowHeroText.isEmpty()) {
+            return new String[]{state.nowHeroText};
+        }
         long seconds = Math.max(0L, state.targetTimestamp - state.now) / 1000L;
         return new String[]{
                 WidgetLocale.elapsedTime(seconds, numbers),

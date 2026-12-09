@@ -65,11 +65,15 @@ public final class PrayerUpdateCoordinator {
             if(force||now-lastDispatch>=300000L)
                 prefs.edit().putLong("last_dispatch_at",now).apply();
             NativePresentation presentation=NativeScheduleStore.loadPresentation(prefs);
-            PrayerTimeline timeline=PrayerTimeline.at(schedule,now,zone);
+            PrayerTimeline timeline=PrayerTimeline.at(schedule,now,zone,presentation.iqama);
             long[] localEvents=timeline==null?null:schedule.localEvents(now,zone,timeline.day);
             PrayerSchedule.Upcoming upcoming=timeline==null?null:schedule.upcomingEvents(now);
             PrayerWidgetHelper.WidgetTimelineState snapshot=new PrayerWidgetHelper.WidgetTimelineState(context,presentation,timeline,now,localEvents,upcoming);
-            if(widgets) PrayerWidgetHelper.updateAllWidgets(context,snapshot,ids);
+            if(widgets) try {
+                PrayerWidgetHelper.updateAllWidgets(context,snapshot,ids);
+            } catch(RuntimeException error) {
+                Log.e("MuajjinCoordinator","Widget update failed; continuing notification and alarm scheduling",error);
+            }
             if(notification) PrayerNotificationHelper.updateLiveUpdateNotification(context,snapshot,force);
             else PrayerNotificationHelper.cancelLiveUpdateNotification(context);
             PrayerWidgetHelper.recordRenderedState(now,snapshot.valid?snapshot.targetTimestamp:0L);

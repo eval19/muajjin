@@ -20,7 +20,7 @@ public class PrayerNotificationHelper {
     private static final String TAG = "PrayerNotification";
     private static String lastTitle,lastContent,lastDirection,lastLanguage,lastFormat,lastLocation;
     private static int lastProgress;
-    private static boolean lastWarm,lastTimed;
+    private static boolean lastWarm,lastTimed,lastIqama,lastIqamaNow;
     private static long lastTarget;
     private static void clearPostedState() {
         lastTitle=lastContent=lastDirection=lastLanguage=lastFormat=lastLocation=null;
@@ -49,18 +49,27 @@ public class PrayerNotificationHelper {
         if (nm == null) return;
 
         NativePresentation presentation = state.presentation;
-        boolean timed = state.valid && state.targetTimestamp > 0;
+        boolean timed = state.valid && state.targetTimestamp > 0 && !state.isIqamaNowPhase;
         BidiFormatter bidi = BidiFormatter.getInstance("rtl".equals(presentation.direction));
-        String title = bidi.unicodeWrap(timed
-            ? presentation.label("next") + ": " + state.nextName + " "
-                + presentation.label("at") + " " + presentation.clock(presentation.clockFormatter(context), state.targetTimestamp)
-            : presentation.label("recovery"));
-        String content = bidi.unicodeWrap(timed
-            ? state.footerText + " · " + state.label
-            : presentation.locationName);
-        int progress = timed ? Math.max(0, Math.min(100, state.progress / 10)) : 0;
+        String title = bidi.unicodeWrap(!state.valid
+            ? presentation.label("recovery")
+            : state.isIqamaNowPhase
+                ? state.iqamaTitle + " · " + state.nowHeroText
+                : state.isIqamaPhase
+                    ? state.iqamaTitle + " " + presentation.label("at") + " "
+                        + presentation.clock(presentation.clockFormatter(context), state.targetTimestamp)
+                    : presentation.label("next") + ": " + state.nextName + " "
+                        + presentation.label("at") + " "
+                        + presentation.clock(presentation.clockFormatter(context), state.targetTimestamp));
+        String content = bidi.unicodeWrap(!state.valid
+            ? presentation.locationName
+            : (state.isIqamaPhase || state.isIqamaNowPhase)
+                ? state.footerText
+                : state.footerText + " · " + state.label);
+        int progress = timed ? Math.max(0, Math.min(100, state.progress / 10)) : (state.isIqamaNowPhase ? 100 : 0);
         if (!force && lastTitle != null && title.equals(lastTitle) && content.equals(lastContent)
-            && progress==lastProgress && state.isWarm==lastWarm
+            && progress==lastProgress && state.isWarm==lastWarm && state.isIqamaPhase==lastIqama
+            && state.isIqamaNowPhase==lastIqamaNow
             && timed==lastTimed && state.targetTimestamp==lastTarget
             && presentation.direction.equals(lastDirection) && presentation.language.equals(lastLanguage)
             && presentation.timeFormat.equals(lastFormat) && presentation.locationName.equals(lastLocation)) return;
@@ -87,15 +96,17 @@ public class PrayerNotificationHelper {
             if (timed) {
                 builder.setWhen(state.targetTimestamp)
                        .setProgress(100, progress, false)
-                       .setColor(state.isWarm ? 0xFFFF9800 : 0xFF4CAF50);
+                       .setColor(state.isWarm ? 0xFFFF9800 : state.isIqamaPhase ? 0xFF369679 : 0xFF4CAF50);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     builder.setChronometerCountDown(true);
                 }
                 applyAndroid16LiveUpdate(nm, builder);
+            } else if (state.isIqamaNowPhase) {
+                builder.setColor(0xFFEAB308);
             }
             nm.notify(NOTIFICATION_ID, builder.build());
             lastTitle=title;lastContent=content;lastProgress=progress;
-            lastWarm=state.isWarm;lastTimed=timed;lastTarget=state.targetTimestamp;
+            lastWarm=state.isWarm;lastTimed=timed;lastIqama=state.isIqamaPhase;lastIqamaNow=state.isIqamaNowPhase;lastTarget=state.targetTimestamp;
             lastDirection=presentation.direction;lastLanguage=presentation.language;
             lastFormat=presentation.timeFormat;lastLocation=presentation.locationName;
         } catch (SecurityException error) {

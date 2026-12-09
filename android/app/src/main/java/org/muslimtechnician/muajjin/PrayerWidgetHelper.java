@@ -40,12 +40,17 @@ public final class PrayerWidgetHelper {
     private static final int[] PRIMARY_GROUPS = {R.id.widget_primary_group};
     private static final int[] BACKDROPS = {R.id.iv_mizan_backdrop};
     private static final int[] LABELS = {R.id.tv_strip_label};
+    private static final int[] LABEL_ACCENTS = {R.id.tv_strip_label_accent};
+    private static final int[] LABEL_SUFFIXES = {R.id.tv_strip_label_suffix};
     private static final int[] DOTS = {R.id.iv_strip_dot};
     private static final int[] TARGET_TIMES = {R.id.tv_strip_target_time};
     private static final int[] COUNTDOWNS = {R.id.tv_strip_countdown};
+    private static final int[] NOW_HEROES = {R.id.tv_strip_now_hero};
 
     enum HeaderTone {
         CALM,
+        IQAMA,
+        IQAMA_NOW,
         APPROACHING,
         APPROACHING_WARM,
         URGENT,
@@ -54,6 +59,8 @@ public final class PrayerWidgetHelper {
 
     static HeaderTone headerTone(WidgetTimelineState state) {
         if (!state.valid) return HeaderTone.RECOVERY;
+        if (state.isIqamaNowPhase) return HeaderTone.IQAMA_NOW;
+        if (state.isIqamaPhase) return HeaderTone.IQAMA;
         if (state.isWarm) return HeaderTone.URGENT;
         if (state.progress >= 818 || state.progressStage == WidgetProgress.AMBER
                 || state.progressStage == WidgetProgress.SOFT_RED) {
@@ -68,9 +75,9 @@ public final class PrayerWidgetHelper {
     /** Immutable, fully formatted once per dispatch; no renderer reads/parses preferences. */
     public static final class WidgetTimelineState {
         public final long now,targetTimestamp,startTimestamp,chronometerBase;
-        public final boolean valid,isWarm;
+        public final boolean valid,isWarm,isIqamaPhase,isIqamaNowPhase;
         public final int progress;
-        public final String label,nextName,nextTime,footerText,contextLine2,summaryText,lockTime,activePrayerId,nextPrayerId,hijriText,currentStartTime;
+        public final String label,iqamaTitle,nowHeroText,nextName,nextTime,footerText,contextLine2,summaryText,lockTime,activePrayerId,nextPrayerId,hijriText,currentStartTime;
         public final long fajrTs,sunriseTs,dhuhrTs,asrTs,maghribTs,ishaTs;
         public final NativePresentation presentation;
         final PrayerTimeline timeline;
@@ -94,21 +101,42 @@ public final class PrayerWidgetHelper {
             java.text.SimpleDateFormat clock=valid?presentation.clockFormatter(context,numericLocale):null;
             targetTimestamp=valid?timeline.target:0;startTimestamp=valid?timeline.start:0;
             chronometerBase=computeChronometerBase(SystemClock.elapsedRealtime(),now,targetTimestamp);
+            isIqamaPhase=valid&&timeline.iqamaPhase;
+            isIqamaNowPhase=valid&&timeline.iqamaNowPhase;
             isWarm=valid&&timeline.warm;progress=valid?timeline.progress:0;
             progressStage=WidgetProgress.at(valid,startTimestamp,targetTimestamp,now);
             activePrayerId=valid?timeline.currentId:"";nextPrayerId=valid?timeline.nextId:"";
             nextName=valid?presentation.label(nextPrayerId):presentation.label("recovery");
-            nextTime=formatWidgetClock(clock,targetTimestamp);
+            long displayClockTs = isIqamaNowPhase ? startTimestamp : targetTimestamp;
+            nextTime=formatWidgetClock(clock,displayClockTs);
             // Keep the clock as an independent LTR run when it is embedded in an
             // Arabic sentence; otherwise bidi reordering can move the AM/PM word.
             boolean rtl="rtl".equals(presentation.direction);
             String embeddedTime=rtl
                 ? BidiFormatter.getInstance(true).unicodeWrap(nextTime, TextDirectionHeuristics.LTR)
                 : nextTime;
-            label=valid?nextName+" "+presentation.label("in"):presentation.label("recovery");
+            if (valid && isIqamaNowPhase) {
+                String iqamaWord = presentation.label("iqama");
+                String rawNow = presentation.label("now");
+                nowHeroText = rawNow.isEmpty() ? "NOW" : rawNow.toUpperCase(presentation.locale());
+                iqamaTitle = rtl ? iqamaWord + " " + nextName : nextName + " " + iqamaWord;
+                label = iqamaTitle;
+                summaryText = iqamaTitle + " · " + nowHeroText;
+            } else if (valid && isIqamaPhase) {
+                String iqamaWord = presentation.label("iqama");
+                String inWord = presentation.label("in");
+                nowHeroText = "";
+                iqamaTitle = rtl ? iqamaWord + " " + nextName : nextName + " " + iqamaWord;
+                label = iqamaTitle + " " + inWord;
+                summaryText = iqamaTitle + " · " + embeddedTime;
+            } else {
+                nowHeroText = "";
+                iqamaTitle = "";
+                label = valid ? nextName + " " + presentation.label("in") : presentation.label("recovery");
+                summaryText = valid ? nextName + " · " + embeddedTime : nextName;
+            }
             footerText=valid?(activePrayerId.isEmpty()?presentation.label("current")+": —":presentation.label("now")+": "+presentation.label(activePrayerId)):presentation.label("recovery");
             contextLine2=valid?nextName+" "+presentation.label("at")+" "+embeddedTime:"";
-            summaryText=valid?nextName+" · "+embeddedTime:nextName;
             lockTime=valid?presentation.label("at")+" "+embeddedTime:"";
             currentStartTime=valid&&!activePrayerId.isEmpty()?formatWidgetClock(clock,startTimestamp):"";
             fajrTs=valid?localEvents[0]:0;sunriseTs=valid?localEvents[1]:0;dhuhrTs=valid?localEvents[2]:0;
@@ -180,17 +208,27 @@ public final class PrayerWidgetHelper {
             ArrayList<SizeF> sizes = Build.VERSION.SDK_INT >= 33
                 ? options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF.class)
                 : options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES);
-            // RemoteViews supports at most sixteen size alternatives.
-            if (sizes != null && !sizes.isEmpty() && sizes.size() <= 16) {
-                Map<SizeF, RemoteViews> layouts = new LinkedHashMap<>();
+            // RemoteViews supports at most sixteen size alternatives; cap distinct multi-size
+            // bitmap payloads conservatively and fall back to portrait/landscape or a single layout on IPC overflow.
+            if (sizes != null && !sizes.isEmpty()) {
+                ArrayList<SizeF> distinct = new ArrayList<>();
                 for (SizeF size : sizes) {
-                    if (size != null && size.getWidth() > 0 && size.getHeight() > 0)
+                    if (size != null && size.getWidth() > 0 && size.getHeight() > 0 && !distinct.contains(size)) {
+                        distinct.add(size);
+                    }
+                }
+                if (!distinct.isEmpty() && distinct.size() <= 2) {
+                    Map<SizeF, RemoteViews> layouts = new LinkedHashMap<>();
+                    for (SizeF size : distinct) {
                         layouts.put(size, createWidgetViews(context, state, variant, size.getWidth(),
                             size.getHeight()));
-                }
-                if (!layouts.isEmpty()) {
-                    manager.updateAppWidget(id, new RemoteViews(layouts));
-                    return;
+                    }
+                    try {
+                        manager.updateAppWidget(id, new RemoteViews(layouts));
+                        return;
+                    } catch (RuntimeException ipcError) {
+                        Log.w("MuajjinWidget", "Multi-size widget IPC failed; falling back to portrait/landscape", ipcError);
+                    }
                 }
             }
         }
@@ -202,10 +240,14 @@ public final class PrayerWidgetHelper {
             maxHeight > 0 ? maxHeight : minHeight);
         if (maxWidth > 0 && minHeight > 0 && (maxWidth != minWidth || minHeight != maxHeight)) {
             RemoteViews landscape = createWidgetViews(context, state, variant, maxWidth, minHeight);
-            manager.updateAppWidget(id, new RemoteViews(landscape, portrait));
-        } else {
-            manager.updateAppWidget(id, portrait);
+            try {
+                manager.updateAppWidget(id, new RemoteViews(landscape, portrait));
+                return;
+            } catch (RuntimeException ipcError) {
+                Log.w("MuajjinWidget", "Portrait/landscape widget IPC failed; falling back to single layout", ipcError);
+            }
         }
+        manager.updateAppWidget(id, portrait);
     }
 
     /** The same per-size native presentation used by the host and native visual regressions. */
@@ -217,9 +259,51 @@ public final class PrayerWidgetHelper {
         int variant = layout.variant;
         HeaderTone tone = headerTone(state);
         RemoteViews views = new RemoteViews(themed.getPackageName(), R.layout.widget_prayer_strip);
-        views.setTextViewText(LABELS[variant], layout.displayLabel);
-        views.setInt(LABELS[variant], "setMaxLines", state.valid ? 1 : 4);
-        setSize(views, LABELS[variant], layout.labelSizePx);
+        boolean rtl = "rtl".equals(state.presentation.direction);
+        if (tone == HeaderTone.IQAMA || tone == HeaderTone.IQAMA_NOW) {
+            String iqamaWord = state.presentation.label("iqama");
+            String inWord = state.presentation.label("in");
+            boolean includeIn = tone == HeaderTone.IQAMA;
+            if (rtl) {
+                views.setViewVisibility(LABELS[variant], View.GONE);
+                views.setTextViewText(LABELS[variant], "");
+                setSize(views, LABELS[variant], layout.labelSizePx);
+                views.setViewVisibility(LABEL_ACCENTS[variant], View.VISIBLE);
+                views.setTextViewText(LABEL_ACCENTS[variant], iqamaWord);
+                setSize(views, LABEL_ACCENTS[variant], layout.labelSizePx);
+                views.setViewVisibility(LABEL_SUFFIXES[variant], View.VISIBLE);
+                views.setTextViewText(LABEL_SUFFIXES[variant],
+                        includeIn ? " " + state.nextName + " " + inWord : " " + state.nextName);
+                setSize(views, LABEL_SUFFIXES[variant], layout.labelSizePx);
+            } else {
+                views.setViewVisibility(LABELS[variant], View.VISIBLE);
+                views.setTextViewText(LABELS[variant], state.nextName);
+                views.setInt(LABELS[variant], "setMaxLines", 1);
+                setSize(views, LABELS[variant], layout.labelSizePx);
+                views.setViewVisibility(LABEL_ACCENTS[variant], View.VISIBLE);
+                views.setTextViewText(LABEL_ACCENTS[variant], " " + iqamaWord);
+                setSize(views, LABEL_ACCENTS[variant], layout.labelSizePx);
+                if (includeIn) {
+                    views.setViewVisibility(LABEL_SUFFIXES[variant], View.VISIBLE);
+                    views.setTextViewText(LABEL_SUFFIXES[variant], " " + inWord);
+                } else {
+                    views.setViewVisibility(LABEL_SUFFIXES[variant], View.GONE);
+                    views.setTextViewText(LABEL_SUFFIXES[variant], "");
+                }
+                setSize(views, LABEL_SUFFIXES[variant], layout.labelSizePx);
+            }
+        } else {
+            views.setViewVisibility(LABELS[variant], View.VISIBLE);
+            views.setTextViewText(LABELS[variant], layout.displayLabel);
+            views.setInt(LABELS[variant], "setMaxLines", state.valid ? 1 : 4);
+            setSize(views, LABELS[variant], layout.labelSizePx);
+            views.setViewVisibility(LABEL_ACCENTS[variant], View.GONE);
+            views.setTextViewText(LABEL_ACCENTS[variant], "");
+            setSize(views, LABEL_ACCENTS[variant], layout.labelSizePx);
+            views.setViewVisibility(LABEL_SUFFIXES[variant], View.GONE);
+            views.setTextViewText(LABEL_SUFFIXES[variant], "");
+            setSize(views, LABEL_SUFFIXES[variant], layout.labelSizePx);
+        }
         if (layout.showTargetTime) {
             views.setViewVisibility(TARGET_TIMES[variant], View.VISIBLE);
             views.setTextViewText(TARGET_TIMES[variant], state.nextTime);
@@ -227,12 +311,26 @@ public final class PrayerWidgetHelper {
         } else {
             views.setViewVisibility(TARGET_TIMES[variant], View.GONE);
         }
-        setupChronometer(views, COUNTDOWNS[variant], state);
-        views.setViewVisibility(COUNTDOWNS[variant], state.valid ? View.VISIBLE : View.GONE);
-        setSize(views, COUNTDOWNS[variant], layout.countdownSizePx);
-        views.setInt(COUNTDOWNS[variant], "setMinWidth", layout.countdownMinWidthPx);
-        views.setInt(COUNTDOWNS[variant], "setMinHeight", layout.countdownMinHeightPx);
-        views.setViewPadding(COUNTDOWNS[variant], 0, layout.countdownTopPadPx, 0, 0);
+        if (tone == HeaderTone.IQAMA_NOW) {
+            views.setChronometerCountDown(COUNTDOWNS[variant], true);
+            views.setChronometer(COUNTDOWNS[variant], state.chronometerBase, null, false);
+            views.setViewVisibility(COUNTDOWNS[variant], View.GONE);
+            setSize(views, COUNTDOWNS[variant], layout.countdownSizePx);
+            views.setViewVisibility(NOW_HEROES[variant], View.VISIBLE);
+            views.setTextViewText(NOW_HEROES[variant], state.nowHeroText);
+            setSize(views, NOW_HEROES[variant], layout.countdownSizePx);
+            views.setViewPadding(NOW_HEROES[variant], 0, layout.countdownTopPadPx, 0, 0);
+        } else {
+            setupChronometer(views, COUNTDOWNS[variant], state);
+            views.setViewVisibility(COUNTDOWNS[variant], state.valid ? View.VISIBLE : View.GONE);
+            setSize(views, COUNTDOWNS[variant], layout.countdownSizePx);
+            views.setInt(COUNTDOWNS[variant], "setMinWidth", layout.countdownMinWidthPx);
+            views.setInt(COUNTDOWNS[variant], "setMinHeight", layout.countdownMinHeightPx);
+            views.setViewPadding(COUNTDOWNS[variant], 0, layout.countdownTopPadPx, 0, 0);
+            views.setViewVisibility(NOW_HEROES[variant], View.GONE);
+            views.setTextViewText(NOW_HEROES[variant], "");
+            setSize(views, NOW_HEROES[variant], layout.countdownSizePx);
+        }
         views.setViewPadding(PRIMARY_GROUPS[variant], layout.horizontalInsetPx, layout.verticalInsetPx,
                 layout.horizontalInsetPx, layout.verticalInsetPx);
         views.setContentDescription(ROOTS[variant], state.valid ? state.summaryText : state.label);
@@ -305,7 +403,26 @@ public final class PrayerWidgetHelper {
         setTextColorResource(context, views, TARGET_TIMES[variant], R.color.w_text_secondary, theme);
 
         int labelColor;
+        int accentColor = R.color.w_iqama_text;
         switch (tone) {
+            case IQAMA_NOW:
+                labelColor = R.color.w_accent;
+                accentColor = R.color.w_iqama_text;
+                views.setViewVisibility(DOTS[variant], View.GONE);
+                break;
+            case IQAMA:
+                if (state.progress >= 800) {
+                    labelColor = R.color.w_iqama_label_warm;
+                    accentColor = R.color.w_iqama_text_warm;
+                } else if (state.progress >= 600) {
+                    labelColor = R.color.w_iqama_label_gold;
+                    accentColor = R.color.w_iqama_text;
+                } else {
+                    labelColor = R.color.w_accent;
+                    accentColor = R.color.w_iqama_text;
+                }
+                views.setViewVisibility(DOTS[variant], View.GONE);
+                break;
             case URGENT:
                 labelColor = R.color.w_warm_text;
                 views.setViewVisibility(DOTS[variant], View.VISIBLE);
@@ -331,6 +448,9 @@ public final class PrayerWidgetHelper {
                 break;
         }
         setTextColorResource(context, views, LABELS[variant], labelColor, theme);
+        setTextColorResource(context, views, LABEL_ACCENTS[variant], accentColor, theme);
+        setTextColorResource(context, views, LABEL_SUFFIXES[variant], labelColor, theme);
+        setTextColorResource(context, views, NOW_HEROES[variant], R.color.w_iqama_now_hero, theme);
     }
 
     private static volatile long lastKnownNextTransitionAt = 0L;
