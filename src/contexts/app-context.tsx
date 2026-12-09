@@ -7,6 +7,7 @@ import { getSystemTimeFormat, setSystemTimeFormat } from '@/utils/time-utils';
 import { useLocalStorage } from '@/hooks/use-local-storage';
 import { defaultAppSettings } from '@/utils/settings-storage';
 import type { AppSettings } from '@/utils/settings-storage';
+import { createDefaultIqamaSettings, extractLegacyJamaahTimes } from '@/utils/iqama-utils';
 
 export type { AppSettings, HomeSection } from '@/utils/settings-storage';
 
@@ -61,9 +62,23 @@ export const AppProvider: FC<{ children: ReactNode }> = ({ children }) => {
           (typeof newSettings.longitude !== 'number' || !Number.isFinite(newSettings.longitude) || Math.abs(newSettings.longitude) > 180)) {
         throw new RangeError('Enter a valid longitude (-180 to 180)');
       }
+      const mergedIqama = newSettings.iqama
+        ? {
+            skipFridayDhuhr: newSettings.iqama.skipFridayDhuhr,
+            rules: {
+              ...(previous.iqama?.rules ?? createDefaultIqamaSettings().rules),
+              ...newSettings.iqama.rules,
+            },
+          }
+        : previous.iqama;
       const next = {
         ...previous, ...newSettings,
-        jamaahTimes: newSettings.jamaahTimes ? { ...previous.jamaahTimes, ...newSettings.jamaahTimes } : previous.jamaahTimes,
+        iqama: mergedIqama,
+        jamaahTimes: newSettings.iqama
+          ? extractLegacyJamaahTimes(mergedIqama!)
+          : newSettings.jamaahTimes
+            ? { ...previous.jamaahTimes, ...newSettings.jamaahTimes }
+            : previous.jamaahTimes,
       };
       if (next.onboardingComplete && next.madhab !== 0 && next.madhab !== 1) {
         throw new RangeError('Choose a madhab before completing setup');

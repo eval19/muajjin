@@ -1,6 +1,6 @@
 import { CalculationMethodSelect } from '@/components/calculation-method-select';
 import { MadhabSelector } from '@/components/madhab-selector';
-import { JamaahTimesFields } from '@/components/settings/jamaah-times-fields';
+import { IqamaSettingsSection } from '@/components/settings/iqama-settings-section';
 import { NumberAdjustmentControl } from '@/components/settings/number-adjustment-control';
 import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
 import { SettingsSaveButton } from '@/components/settings/settings-save-button';
@@ -12,9 +12,11 @@ import { DEFAULT_PRAYER_ADJUSTMENTS } from '@/constants/default-settings';
 import { useApp } from '@/contexts/app-context';
 import { useTranslation } from '@/contexts/translation-context';
 import { calculatePrayerInstants } from '@/services/prayer-times-local';
-import type { PrayerAdjustments, UserSettings } from '@/types';
+import type { IqamaPrayerId, IqamaSettings, PrayerAdjustments, UserSettings } from '@/types';
+import { effectiveIqamaSettings, extractLegacyJamaahTimes } from '@/utils/iqama-utils';
 import { recommendPrayerPreset } from '@/utils/prayer-preset-recommender';
-import { useEffect, useState } from 'react';
+import { addLocalDays } from '@/utils/time-utils';
+import { useEffect, useMemo, useState } from 'react';
 import type { FC } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -35,18 +37,26 @@ const PrayerTimesSettings: FC = () => {
     method,
     madhab,
     autoMethod,
-    jamaahTimes: { Fajr, Dhuhr, Asr, Maghrib, Isha },
+    jamaahTimes,
+    iqama,
     prayerAdjustments,
     country,
     countryCode,
+    timeFormat,
   } = settings;
+  const resolvedInitialIqama = useMemo(
+    () => effectiveIqamaSettings({ iqama, jamaahTimes }),
+    [iqama, jamaahTimes],
+  );
   const [localSettings, setLocalSettings] = useState<
-    Pick<UserSettings, 'method' | 'madhab' | 'autoMethod' | 'jamaahTimes' | 'prayerAdjustments'>
+    Pick<UserSettings, 'method' | 'madhab' | 'autoMethod' | 'prayerAdjustments'> & {
+      iqama: IqamaSettings;
+    }
   >({
     method,
     madhab,
     autoMethod,
-    jamaahTimes: { Fajr, Dhuhr, Asr, Maghrib, Isha },
+    iqama: resolvedInitialIqama,
     prayerAdjustments: { ...prayerAdjustments },
   });
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -56,21 +66,50 @@ const PrayerTimesSettings: FC = () => {
       method,
       madhab,
       autoMethod,
-      jamaahTimes: { Fajr, Dhuhr, Asr, Maghrib, Isha },
+      iqama: resolvedInitialIqama,
       prayerAdjustments: { ...prayerAdjustments },
     });
     setSaveError(null);
-  }, [method, madhab, autoMethod, Fajr, Dhuhr, Asr, Maghrib, Isha, prayerAdjustments]);
+  }, [method, madhab, autoMethod, resolvedInitialIqama, prayerAdjustments]);
+
+  const previewWindows = useMemo(() => {
+    try {
+      const merged: UserSettings = {
+        ...settings,
+        method: localSettings.method,
+        madhab: localSettings.madhab,
+        prayerAdjustments: localSettings.prayerAdjustments,
+      };
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const todayInstants = calculatePrayerInstants(today, merged);
+      const tomorrowInstants = calculatePrayerInstants(addLocalDays(today, 1), merged);
+      const map: Record<IqamaPrayerId, { start: Date; boundary: Date }> = {
+        fajr: { start: todayInstants.fajr, boundary: todayInstants.sunrise },
+        dhuhr: { start: todayInstants.dhuhr, boundary: todayInstants.asr },
+        asr: { start: todayInstants.asr, boundary: todayInstants.maghrib },
+        maghrib: { start: todayInstants.maghrib, boundary: todayInstants.isha },
+        isha: { start: todayInstants.isha, boundary: tomorrowInstants.fajr },
+      };
+      return map;
+    } catch {
+      return undefined;
+    }
+  }, [localSettings.madhab, localSettings.method, localSettings.prayerAdjustments, settings]);
 
   const handleSave = () => {
+    const nextPayload = {
+      ...localSettings,
+      jamaahTimes: extractLegacyJamaahTimes(localSettings.iqama),
+    };
     try {
-      calculatePrayerInstants(new Date(), { ...settings, ...localSettings });
+      calculatePrayerInstants(new Date(), { ...settings, ...nextPayload });
       setSaveError(null);
     } catch {
       setSaveError(t('errors.prayerCalculationUnavailable'));
       return;
     }
-    if (updateSettings(localSettings)) navigate(-1);
+    if (updateSettings(nextPayload)) navigate(-1);
   };
 
   const handleAutoMethodToggle = (enabled: boolean) => {
@@ -87,16 +126,10 @@ const PrayerTimesSettings: FC = () => {
     }
   };
 
-  const handleJamaahTimeChange = (
-    prayer: keyof UserSettings['jamaahTimes'],
-    value: string,
-  ) => {
+  const handleIqamaChange = (nextIqama: IqamaSettings) => {
     setLocalSettings((prev) => ({
       ...prev,
-      jamaahTimes: {
-        ...prev.jamaahTimes,
-        [prayer]: value,
-      },
+      iqama: nextIqama,
     }));
   };
 
@@ -206,16 +239,16 @@ const PrayerTimesSettings: FC = () => {
         </div>
       </SettingsSection>
 
-      {/* Jama'ah Times */}
+      {/* Mosque Iqama */}
       <SettingsSection
         title={t('settings.jamaahTimes')}
         description={t('settings.jamaahTimesDesc')}>
-        <JamaahTimesFields
-          values={localSettings.jamaahTimes}
-          onChange={handleJamaahTimeChange}
-          getPrayerLabel={getSalatName}
-          containerClassName="space-y-3"
-          itemClassName="space-y-1"
+        <IqamaSettingsSection
+          value={localSettings.iqama}
+          onChange={handleIqamaChange}
+          countryCode={countryCode}
+          timeFormat={timeFormat}
+          previewWindows={previewWindows}
         />
       </SettingsSection>
 

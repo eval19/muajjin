@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
 import { DEFAULT_SETTINGS } from '../src/constants/default-settings';
+import type { UserSettings } from '../src/types';
 import { calculatePrayerInstants } from '../src/services/prayer-times-local';
 import {
   addLocalDays, buildPrayerWindows, derivePrayerDay, getCurrentSalat, getNextSalat,
@@ -257,5 +258,52 @@ describe(fastingArithmeticGroup, () => {
       Number.isFinite(new Date(event.timestamp).getTime()))).toBe(true);
     expect(day.iftarTimestamp).toBe(maghrib);
     expect(getNextFastingEvent(day.fastingEvents, reference)?.id).toBe('iftar');
+  });
+
+  test('Iqama gap rules track adjusted Adhan, guard window bounds, and skip Friday Dhuhr', () => {
+    const friday = new Date(2026, 9, 16, 12, 0, 0); // Friday
+    const saturday = new Date(2026, 9, 17, 12, 0, 0); // Saturday
+    const withGap: UserSettings = {
+      ...settings,
+      method: 4,
+      madhab: 0,
+      latitude: 24.7136,
+      longitude: 46.6753,
+      prayerAdjustments: { fajr: 2, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
+      iqama: {
+        skipFridayDhuhr: true,
+        rules: {
+          fajr: { mode: 'gap', minutes: 25 },
+          dhuhr: { mode: 'gap', minutes: 20 },
+          asr: { mode: 'gap', minutes: 20 },
+          maghrib: { mode: 'gap', minutes: 10 },
+          isha: { mode: 'gap', minutes: 20 },
+        },
+      },
+    };
+    const friDay = derivePrayerDay(friday, withGap);
+    const friFajr = friDay.prayers.find((p) => p.id === 'fajr')!;
+    const friDhuhr = friDay.prayers.find((p) => p.id === 'dhuhr')!;
+    expect(friFajr.jamaahTimestamp).toBe(friFajr.startTimestamp! + 25 * 60_000);
+    expect(friDhuhr.jamaahTimestamp).toBeUndefined();
+    expect(friDhuhr.jamaah).toBeUndefined();
+
+    const satDay = derivePrayerDay(saturday, withGap);
+    const satDhuhr = satDay.prayers.find((p) => p.id === 'dhuhr')!;
+    expect(satDhuhr.jamaahTimestamp).toBe(satDhuhr.startTimestamp! + 20 * 60_000);
+
+    // Fixed time outside prayer window (e.g. Fajr at 12:00 after sunrise) is ignored
+    const invalidWindow: UserSettings = {
+      ...withGap,
+      iqama: {
+        skipFridayDhuhr: true,
+        rules: {
+          ...withGap.iqama!.rules,
+          fajr: { mode: 'fixed', clock: '12:00' },
+        },
+      },
+    };
+    const guarded = derivePrayerDay(saturday, invalidWindow).prayers.find((p) => p.id === 'fajr')!;
+    expect(guarded.jamaahTimestamp).toBeUndefined();
   });
 });

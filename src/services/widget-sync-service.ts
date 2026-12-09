@@ -1,7 +1,8 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { z } from 'zod';
-import type { PrayerAdjustments, UserSettings } from '@/types';
+import type { IqamaSettings, PrayerAdjustments, UserSettings } from '@/types';
 import { calculatePrayerInstants } from '@/services/prayer-times-local';
+import { effectiveIqamaSettings, hasAnyIqamaRule } from '@/utils/iqama-utils';
 import { addLocalDays, localDateKey } from '@/utils/time-utils';
 import english from '@/i18n/template-en.json';
 
@@ -28,6 +29,7 @@ export interface WidgetPresentation {
   hijriAdjustment: number;
   hijriDateChangeAtMaghrib: boolean;
   widgetLargeText: boolean;
+  iqama?: IqamaSettings;
   labels: Record<string, string>;
   months: string[];
 }
@@ -133,6 +135,7 @@ export function buildWidgetPresentation(
     asr: 'salats.asr', maghrib: 'salats.maghrib', isha: 'salats.isha',
     current: 'salatTimes.current', next: 'salatTimes.next',
     now: 'nativeWidget.now', in: 'nativeWidget.in', at: 'nativeWidget.at',
+    iqama: 'nativeWidget.iqama',
     startsIn: 'nativeWidget.startsIn', am: 'common.am', pm: 'common.pm',
     remainingHours: 'nativeWidget.remainingHours', remainingMinutes: 'nativeWidget.remainingMinutes',
     recovery: 'nativeWidget.recovery',
@@ -149,11 +152,13 @@ export function buildWidgetPresentation(
     const value = translate(key);
     return value && value !== key ? value : english.translations.hijri.months[String(index + 1) as keyof typeof english.translations.hijri.months];
   });
+  const resolvedIqama = effectiveIqamaSettings(settings);
   return {
     schema: 2, language, direction, theme, timeFormat: settings.timeFormat,
     locationName: settings.city ?? '', hijriAdjustment: settings.hijriAdjustment,
     hijriDateChangeAtMaghrib: settings.hijriDateChangeAtMaghrib, labels, months,
     widgetLargeText: settings.widgetLargeText,
+    ...(hasAnyIqamaRule(resolvedIqama) ? { iqama: resolvedIqama } : {}),
   };
 }
 

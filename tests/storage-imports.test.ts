@@ -59,6 +59,26 @@ describe('settings loading boundary', () => {
     expect(() => calculatePrayerInstants(new Date(2026, 9, 13), settings)).toThrow(RangeError);
     expect(normalizeAppSettings({ ...settings, madhab: 0 }).madhab).toBe(0);
   });
+  test('iqama normalization preserves valid gap/fixed siblings and mirrors fixed clocks', () => {
+    const normalized = normalizeAppSettings({
+      iqama: {
+        skipFridayDhuhr: false,
+        rules: {
+          fajr: { mode: 'gap', minutes: 25 },
+          dhuhr: { mode: 'gap', minutes: 999 }, // invalid -> off
+          asr: { mode: 'fixed', clock: '15:30' },
+          maghrib: { mode: 'fixed', clock: 'bad' }, // invalid -> off
+          isha: { mode: 'off' },
+        },
+      },
+    });
+    expect(normalized.iqama?.skipFridayDhuhr).toBe(false);
+    expect(normalized.iqama?.rules.fajr).toEqual({ mode: 'gap', minutes: 25 });
+    expect(normalized.iqama?.rules.dhuhr).toEqual({ mode: 'off' });
+    expect(normalized.iqama?.rules.asr).toEqual({ mode: 'fixed', clock: '15:30' });
+    expect(normalized.iqama?.rules.maghrib).toEqual({ mode: 'off' });
+    expect(normalized.jamaahTimes).toEqual({ Asr: '15:30' });
+  });
   test('valid Qaza siblings and existing large counts survive invalid entries', () => {
     expect(normalizeQazaCounts({ fajr: 234, dhuhr: -1, asr: '3', other: 100000, saum: 8 })).toEqual({ fajr: 234, dhuhr: 0, asr: 0, maghrib: 0, isha: 0, other: 100000, saum: 8 });
   });

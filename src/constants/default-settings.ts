@@ -1,4 +1,15 @@
-import { PrayerAdjustments, UserSettings } from '@/types';
+import type { IqamaSettings, PrayerAdjustments, UserSettings } from '@/types';
+
+export const DEFAULT_IQAMA_SETTINGS: IqamaSettings = {
+  rules: {
+    fajr: { mode: 'off' },
+    dhuhr: { mode: 'off' },
+    asr: { mode: 'off' },
+    maghrib: { mode: 'off' },
+    isha: { mode: 'off' },
+  },
+  skipFridayDhuhr: true,
+};
 
 export const DEFAULT_PRAYER_ADJUSTMENTS: PrayerAdjustments = {
   fajr: 0,

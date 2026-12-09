@@ -10,6 +10,7 @@ import { OnboardingPageLayout } from '@/components/onboarding/onboarding-page-la
 import { OnboardingStepHeader } from '@/components/onboarding/onboarding-step-header';
 import { Button } from '@/components/ui/button';
 import { DEFAULT_PRAYER_ADJUSTMENTS } from '@/constants/default-settings';
+import { createDefaultIqamaSettings, effectiveIqamaSettings, extractLegacyJamaahTimes } from '@/utils/iqama-utils';
 import { useApp } from '@/contexts/app-context';
 import { useTranslation } from '@/contexts/translation-context';
 import { useLocationDetection } from '@/hooks/use-location-detection';
@@ -91,6 +92,9 @@ export default function LocationSetupPage() {
       countryCode: location.countryCode,
       country: location.country,
     });
+    const preservedIqama = appSettings.iqama
+      ? effectiveIqamaSettings(appSettings)
+      : createDefaultIqamaSettings();
     if (
       updateSettings({
         latitude,
@@ -102,7 +106,8 @@ export default function LocationSetupPage() {
         method: preset.method,
         madhab: preset.madhab,
         timeFormat: 'system',
-        jamaahTimes: {},
+        iqama: preservedIqama,
+        jamaahTimes: extractLegacyJamaahTimes(preservedIqama),
         prayerAdjustments: { ...DEFAULT_PRAYER_ADJUSTMENTS },
         suhoorAdjustment: 0,
         iftarAdjustment: 0,

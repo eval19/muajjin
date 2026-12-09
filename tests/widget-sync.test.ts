@@ -773,4 +773,36 @@ describe('native schedule delivery', () => {
     const expected = derivePrayerDay(now(), adjustedRequest).prayers.find((prayer) => prayer.id === 'fajr')!;
     expect(day.fajr).toBe(expected.startTimestamp!);
   });
+
+  test('iqama rules sync via presentation without rebuilding the 30-day astronomical schedule', async () => {
+    const withIqama: UserSettings = {
+      ...settings,
+      iqama: {
+        skipFridayDhuhr: true,
+        rules: {
+          fajr: { mode: 'gap', minutes: 25 },
+          dhuhr: { mode: 'gap', minutes: 20 },
+          asr: { mode: 'gap', minutes: 20 },
+          maghrib: { mode: 'gap', minutes: 10 },
+          isha: { mode: 'gap', minutes: 20 },
+        },
+      },
+    };
+    const basePres = buildWidgetPresentation(settings, translate, 'en', 'ltr', 'dark');
+    const iqamaPres = buildWidgetPresentation(withIqama, translate, 'en', 'ltr', 'dark');
+    expect(basePres.iqama).toBeUndefined();
+    expect(iqamaPres.iqama?.rules.fajr).toEqual({ mode: 'gap', minutes: 25 });
+    expect(iqamaPres.labels.iqama).toBe('Iqama');
+
+    let schedules = 0;
+    let presentations = 0;
+    const sync = createWidgetSync({
+      updateSchedule: async () => { schedules++; return { success: true }; },
+      updatePresentation: async () => { presentations++; return { success: true }; },
+    }, () => true, now);
+    await sync({ settings, presentation: basePres });
+    await sync({ settings: withIqama, presentation: iqamaPres });
+    expect(schedules).toBe(1);
+    expect(presentations).toBe(2);
+  });
 });

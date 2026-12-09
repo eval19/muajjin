@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { DEFAULT_CONTAINER_ORDER, DEFAULT_PRAYER_ADJUSTMENTS, DEFAULT_SETTINGS } from '../constants/default-settings';
-import type { PrayerAdjustments, UserSettings } from '../types';
+import { DEFAULT_CONTAINER_ORDER, DEFAULT_IQAMA_SETTINGS, DEFAULT_PRAYER_ADJUSTMENTS, DEFAULT_SETTINGS } from '../constants/default-settings';
+import type { IqamaRule, IqamaSettings, PrayerAdjustments, UserSettings } from '../types';
+import { IQAMA_LEGACY_KEY, IQAMA_MAX_GAP_MINUTES, IQAMA_MIN_GAP_MINUTES, IQAMA_PRAYER_IDS, extractLegacyJamaahTimes } from './iqama-utils';
 import { COUNTER_KEYS, INITIAL_COUNTS } from '../features/qaza-tracker/constants';
 import type { QazaCounts } from '../features/qaza-tracker/types';
 
@@ -41,7 +42,22 @@ const methodSchema = z.union(
 );
 const countryCodeSchema = z.string().regex(/^[A-Za-z]{0,2}$/).transform((value) => value.toUpperCase());
 const clockSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const iqamaGapSchema = finiteInteger.min(IQAMA_MIN_GAP_MINUTES).max(IQAMA_MAX_GAP_MINUTES);
 const textSchema = z.string().max(256);
+
+function parseIqamaRule(raw: unknown): IqamaRule | null {
+  const obj = record(raw);
+  if (obj.mode === 'off') return { mode: 'off' };
+  if (obj.mode === 'gap') {
+    const minutes = iqamaGapSchema.safeParse(obj.minutes);
+    return minutes.success ? { mode: 'gap', minutes: minutes.data } : null;
+  }
+  if (obj.mode === 'fixed') {
+    const clock = clockSchema.safeParse(obj.clock);
+    return clock.success ? { mode: 'fixed', clock: clock.data } : null;
+  }
+  return null;
+}
 function validOr<T>(schema: z.ZodType<T>, value: unknown, fallback: T): T {
   const parsed = schema.safeParse(value);
   return parsed.success ? parsed.data : fallback;
@@ -50,11 +66,30 @@ function validOr<T>(schema: z.ZodType<T>, value: unknown, fallback: T): T {
 export function normalizeAppSettings(value: unknown, legacyOnboardingComplete = false): AppSettings {
   const source = record(value);
   const onboardingComplete = validOr(z.boolean(), source.onboardingComplete, false) || legacyOnboardingComplete;
-  const jamaah: UserSettings['jamaahTimes'] = {};
   const savedJamaah = record(source.jamaahTimes);
-  for (const prayer of ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as const) {
-    const parsed = clockSchema.safeParse(savedJamaah[prayer]);
-    if (parsed.success) jamaah[prayer] = parsed.data;
+  const savedIqama = record(source.iqama);
+  const savedIqamaRules = record(savedIqama.rules);
+  const hasExplicitIqama = source.iqama !== undefined && source.iqama !== null && typeof source.iqama === 'object' && !Array.isArray(source.iqama);
+  const rules: IqamaSettings['rules'] = { ...DEFAULT_IQAMA_SETTINGS.rules };
+  if (hasExplicitIqama) {
+    for (const id of IQAMA_PRAYER_IDS) {
+      const parsedRule = parseIqamaRule(savedIqamaRules[id]);
+      if (parsedRule) rules[id] = parsedRule;
+    }
+  }
+  const skipFridayDhuhr = validOr(z.boolean(), savedIqama.skipFridayDhuhr, DEFAULT_IQAMA_SETTINGS.skipFridayDhuhr);
+  const normalizedIqama: IqamaSettings = { rules, skipFridayDhuhr };
+  const hasActiveIqama = IQAMA_PRAYER_IDS.some((id) => rules[id].mode !== 'off') || !skipFridayDhuhr;
+  let jamaah: UserSettings['jamaahTimes'];
+  if (hasExplicitIqama) {
+    jamaah = extractLegacyJamaahTimes(normalizedIqama);
+  } else {
+    jamaah = {};
+    for (const id of IQAMA_PRAYER_IDS) {
+      const key = IQAMA_LEGACY_KEY[id];
+      const parsed = clockSchema.safeParse(savedJamaah[key]);
+      if (parsed.success) jamaah[key] = parsed.data;
+    }
   }
   const savedAdj = record(source.prayerAdjustments);
   const prayerAdjustments: PrayerAdjustments = {
@@ -81,6 +116,7 @@ export function normalizeAppSettings(value: unknown, legacyOnboardingComplete = 
       : validOr(z.union([z.literal(0), z.literal(1)]), source.madhab === 2 ? 0 : source.madhab, DEFAULT_SETTINGS.madhab),
     autoMethod: validOr(z.boolean(), source.autoMethod, DEFAULT_SETTINGS.autoMethod),
     jamaahTimes: jamaah,
+    ...(hasExplicitIqama && hasActiveIqama ? { iqama: normalizedIqama } : {}),
     prayerAdjustments,
     suhoorAdjustment: validOr(fastingAdjustmentSchema, source.suhoorAdjustment ?? source.sehriAdjustment, DEFAULT_SETTINGS.suhoorAdjustment),
     iftarAdjustment: validOr(fastingAdjustmentSchema, source.iftarAdjustment, DEFAULT_SETTINGS.iftarAdjustment),

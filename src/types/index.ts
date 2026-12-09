@@ -18,17 +18,30 @@ export interface PrayerAdjustments {
   isha: number;
 }
 
+export type IqamaPrayerId = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
+
+export type IqamaRule =
+  | { mode: 'off' }
+  | { mode: 'gap'; minutes: number }
+  | { mode: 'fixed'; clock: string };
+
+export interface IqamaSettings {
+  rules: Record<IqamaPrayerId, IqamaRule>;
+  skipFridayDhuhr: boolean;
+}
+
 export interface UserSettings {
   method: number;
   madhab: number | null; // null: onboarding has not selected a calculation rule.
   autoMethod: boolean;
   jamaahTimes: {
-    Fajr?: string; // Stored as string "HH:MM" for user input
+    Fajr?: string; // Legacy fixed "HH:MM" mirror for backward compatibility
     Dhuhr?: string;
     Asr?: string;
     Maghrib?: string;
     Isha?: string;
   };
+  iqama?: IqamaSettings;
   prayerAdjustments: PrayerAdjustments;
   suhoorAdjustment: number;
   iftarAdjustment: number;

@@ -1,6 +1,7 @@
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { useTranslation } from '@/contexts/translation-context';
+import { cn } from '@/lib/utils';
 import type { PrayerTime } from '@/types';
 import {
   formatCountdown,
@@ -63,8 +64,14 @@ const CurrentPrayerDisplay = ({
     }),
   };
 
+  const isIqamaPhase = countdown.target === 'jamaah';
+
   return (
-    <Card className="relative shadow-lg">
+    <Card
+      className={cn(
+        'relative shadow-lg transition-colors',
+        isIqamaPhase && 'iqama-card-breathe',
+      )}>
       <CardContent className="space-y-4 p-4 min-[360px]:p-5">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="min-w-0 text-start">
@@ -90,7 +97,13 @@ const CurrentPrayerDisplay = ({
               </div>
             ) : (
               <Fragment>
-                <div className="flex items-center justify-end gap-2 text-2xl font-bold text-primary">
+                <div
+                  className={cn(
+                    'flex items-center justify-end gap-2 text-2xl font-bold',
+                    isIqamaPhase
+                      ? 'text-[#8F5B00] dark:text-[#FACC15]'
+                      : 'text-primary',
+                  )}>
                   <Clock className="h-5 w-5 shrink-0" />
                   <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
                     {metrics.remainingTime}

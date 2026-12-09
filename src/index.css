@@ -28,6 +28,16 @@
   font-display: swap;
 }
 
+:root {
+  --in-oklab: ;
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
+}
+
 @layer base {
   :root {
     --background: 180 20% 99%;
@@ -357,6 +367,85 @@ html[dir='rtl'] #root {
   pointer-events: none;
 }
 
+@keyframes iqama-card-breathe-light {
+  0%, 100% {
+    box-shadow: inset 0 0 0 1px rgba(28, 120, 94, 0.14),
+      inset 0 0 5px 0 rgba(28, 120, 94, 0.08);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1.25px rgba(28, 120, 94, 0.36),
+      inset 0 0 14px 2px rgba(28, 120, 94, 0.24);
+  }
+}
+
+@keyframes iqama-card-breathe-dark {
+  0%, 100% {
+    box-shadow: inset 0 0 0 1px rgba(54, 150, 121, 0.14),
+      inset 0 0 5px 0 rgba(54, 150, 121, 0.08);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1.25px rgba(95, 211, 181, 0.42),
+      inset 0 0 14px 2px rgba(54, 150, 121, 0.45),
+      inset 0 0 22px 4px rgba(54, 150, 121, 0.2);
+  }
+}
+
+.iqama-card-breathe {
+  border-color: rgba(28, 120, 94, 0.48);
+  box-shadow: inset 0 0 0 1px rgba(28, 120, 94, 0.24),
+    inset 0 0 10px 1px rgba(28, 120, 94, 0.16);
+}
+
+.dark .iqama-card-breathe {
+  border-color: rgba(69, 184, 150, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(95, 211, 181, 0.28),
+    inset 0 0 10px 1px rgba(54, 150, 121, 0.34);
+}
+
+.mizan-preview-card {
+  --mizan-flood-calm: #ccf5e3;
+  --mizan-flood-iqama: #b8ebd6;
+  --mizan-cap: #369679;
+}
+
+.dark .mizan-preview-card {
+  --mizan-flood-calm: #1d3c31;
+  --mizan-flood-iqama: #1f4035;
+  --mizan-cap: #45b896;
+}
+
+.mizan-preview-flood {
+  background: linear-gradient(
+    to right var(--in-oklab),
+    var(--mizan-flood-color) 0%,
+    var(--mizan-flood-color) var(--mizan-solid-stop, 0%),
+    color-mix(in oklab, var(--mizan-flood-color) var(--mizan-mid-pct, 82%), transparent) var(--mizan-mid-stop, 0%),
+    color-mix(in oklab, var(--mizan-flood-color) var(--mizan-clear-pct, 0%), transparent) var(--mizan-end-stop, 0%),
+    color-mix(in oklab, var(--mizan-flood-color) var(--mizan-clear-pct, 0%), transparent) 100%
+  );
+}
+
+[dir='rtl'] .mizan-preview-flood {
+  background: linear-gradient(
+    to left var(--in-oklab),
+    var(--mizan-flood-color) 0%,
+    var(--mizan-flood-color) var(--mizan-solid-stop, 0%),
+    color-mix(in oklab, var(--mizan-flood-color) var(--mizan-mid-pct, 82%), transparent) var(--mizan-mid-stop, 0%),
+    color-mix(in oklab, var(--mizan-flood-color) var(--mizan-clear-pct, 0%), transparent) var(--mizan-end-stop, 0%),
+    color-mix(in oklab, var(--mizan-flood-color) var(--mizan-clear-pct, 0%), transparent) 100%
+  );
+}
+
+.mizan-preview-hairline {
+  background: linear-gradient(
+    to bottom var(--in-oklab),
+    color-mix(in oklab, var(--mizan-cap) 22%, transparent) 0%,
+    color-mix(in oklab, var(--mizan-cap) 56%, transparent) 18%,
+    color-mix(in oklab, var(--mizan-cap) 56%, transparent) 82%,
+    color-mix(in oklab, var(--mizan-cap) 22%, transparent) 100%
+  );
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .onboarding-panel-reveal {
     animation: onboarding-panel-reveal 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -366,5 +455,13 @@ html[dir='rtl'] #root {
     opacity: 0;
     animation: onboarding-pill-ripple 2.4s cubic-bezier(0.22, 1, 0.36, 1)
       240ms infinite;
+  }
+
+  .iqama-card-breathe {
+    animation: iqama-card-breathe-light 3.6s ease-in-out infinite;
+  }
+
+  .dark .iqama-card-breathe {
+    animation: iqama-card-breathe-dark 3.6s ease-in-out infinite;
   }
 }

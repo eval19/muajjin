@@ -1,6 +1,7 @@
 import { calculatePrayerInstants, formatPrayerClock } from '@/services/prayer-times-local';
 import type { PrayerInstants } from '@/services/prayer-times-local';
 import type { PrayerTime, ProhibitedTime, UserSettings } from '@/types';
+import { effectiveIqamaSettings, resolveIqamaForPrayer } from '@/utils/iqama-utils';
 
 // Cache for translation function to avoid circular imports
 let translationFunction: ((key: string) => string) | null = null;
@@ -96,47 +97,40 @@ export function nextLocalMidnight(date: Date): number {
 const MINUTE = 60_000;
 type Translate = (key: string) => string;
 
-/** User-entered Jama'ah clocks are the one clock-to-date input boundary. */
-function jamaahTimestamp(clock: string | undefined, start: Date, boundary: Date, id: string): number | undefined {
-  if (!clock) return undefined;
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clock);
-  if (!match) throw new RangeError('Invalid Jama’ah time');
-  const result = new Date(start);
-  result.setHours(Number(match[1]), Number(match[2]), 0, 0);
-  const crossesMidnight = id === 'isha' || boundary.getDate() !== start.getDate();
-  if (crossesMidnight && result.getTime() < start.getTime()) {
-    result.setDate(result.getDate() + 1);
-  }
-  return result.getTime();
-}
-
 export function buildPrayerWindows(
   instants: PrayerInstants,
   nextFajr: Date,
   settings: UserSettings,
   translate: Translate = (key) => key,
 ): PrayerTime[] {
+  const iqamaSettings = effectiveIqamaSettings(settings);
   const definitions = [
-    ['fajr', 'Fajr', instants.fajr, instants.sunrise],
-    ['dhuhr', 'Dhuhr', instants.dhuhr, instants.asr],
-    ['asr', 'Asr', instants.asr, instants.maghrib],
-    ['maghrib', 'Maghrib', instants.maghrib, instants.isha],
-    ['isha', 'Isha', instants.isha, nextFajr],
+    ['fajr', instants.fajr, instants.sunrise],
+    ['dhuhr', instants.dhuhr, instants.asr],
+    ['asr', instants.asr, instants.maghrib],
+    ['maghrib', instants.maghrib, instants.isha],
+    ['isha', instants.isha, nextFajr],
   ] as const;
-  return definitions.map(([id, key, start, boundary]) => {
+  return definitions.map(([id, start, boundary]) => {
     if (boundary.getTime() <= start.getTime()) {
       throw new RangeError('Prayer windows are not chronological');
     }
-    const jamaah = settings.jamaahTimes[key];
+    const resolved = resolveIqamaForPrayer(
+      id,
+      start,
+      boundary,
+      iqamaSettings.rules[id],
+      iqamaSettings.skipFridayDhuhr,
+    );
     return {
       id, name: translate(`salats.${id}`),
       start: formatPrayerClock(start),
       // Display the preceding minute, including its full 59.999 seconds.
       end: formatPrayerClock(new Date(boundary.getTime() - MINUTE)),
-      jamaah,
+      jamaah: resolved?.clock,
       startTimestamp: start.getTime(),
       endTimestamp: boundary.getTime() - 1,
-      jamaahTimestamp: jamaahTimestamp(jamaah, start, boundary, id),
+      jamaahTimestamp: resolved?.timestamp,
     };
   });
 }

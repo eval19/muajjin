@@ -9,6 +9,7 @@ import {
 import { useBoundaryClock } from '@/hooks/use-visible-clock';
 import { useMemo } from 'react';
 import type { FC } from 'react';
+import { Link } from 'react-router-dom';
 
 interface PrayerTimesContainerProps {
   salats: PrayerTime[];
@@ -25,6 +26,7 @@ export const PrayerTimesContainer: FC<PrayerTimesContainerProps> = ({
   const boundaries = useMemo(() => prayerBoundaries(allPrayers), [allPrayers]);
   const now = useBoundaryClock(boundaries);
   const currentPrayer = getCurrentSalat(allPrayers, now);
+  const hasAnyJamaah = salats.some((salat) => Boolean(salat.jamaah));
 
   return (
     <div>
@@ -80,6 +82,15 @@ export const PrayerTimesContainer: FC<PrayerTimesContainerProps> = ({
                 );
               })}
             </div>
+            {!hasAnyJamaah && (
+              <div className="border-t border-border bg-primary/5 px-3 py-2 text-center">
+                <Link
+                  to="/settings/prayer-times"
+                  className="inline-flex min-h-8 items-center justify-center text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {t('salatTimes.setIqamaCta')}
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </Card>
